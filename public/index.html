@@ -688,12 +688,11 @@ function render() {
     return c * sortDir;
   });
   if (!shown.some((e) => e.id === openId)) openId = null;
-  let rank = 0;
   const sortBtn = (mode, label) =>
     `<button class="sort-btn${sortMode === mode ? " on" : ""}" data-sort="${mode}" aria-pressed="${sortMode === mode}">${label}</button>`;
   $("main").innerHTML =
     `<div class="sort-row">${sortBtn("date", "Date")}${sortBtn("rating", "Rating")}${sortBtn("az", "A–Z")}<button class="sort-btn sort-rev${sortDir === -1 ? " on" : ""}" id="sort-rev" aria-label="Reverse sort order" aria-pressed="${sortDir === -1}">⇅</button></div>
-     <section class="board">${shown.map((e) => entryHtml(e, sortMode === "rating" && e.complete ? rank++ : null)).join("")}</section>`;
+     <section class="board">${shown.map((e, i) => entryHtml(e, i)).join("")}</section>`;
   document.querySelectorAll("[data-sort]").forEach((b) =>
     b.addEventListener("click", () => {
       sortMode = b.dataset.sort;
