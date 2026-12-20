@@ -273,7 +273,7 @@
     </div>
     <div class="field">
       <label for="item">What you got (optional)</label>
-      <input type="text" id="item" maxlength="120" placeholder="Bacon breakfast burrito">
+      <input type="text" id="item" maxlength="120" placeholder="Breakfast burrito">
     </div>
     <div class="field">
       <label for="date">Date</label>
@@ -323,6 +323,7 @@ let openId = null; // entry whose panel is expanded
 let formPerson = null; // whose half the form is editing
 let keepPhotoUrls = []; // existing photos kept in the form
 let pendingPhotos = []; // newly added { data, contentType }
+let dateEdited = false; // user typed a date; don't override it from photos
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -599,6 +600,7 @@ function openForm(entry = null, person = null) {
   $("place").value = entry?.place || "";
   $("item").value = entry?.item || "";
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
+  dateEdited = Boolean(entry);
   $("comments").value = half?.comments || "";
   $("comments-label").textContent = `${name}'s comments`;
   for (const [p] of PEOPLE) {
@@ -646,9 +648,66 @@ function renderPhotoThumbs() {
 
 $("cancel-btn").addEventListener("click", () => $("entry-dialog").close());
 
+$("date").addEventListener("change", () => { dateEdited = true; });
+
+// Read the date a photo was taken from its EXIF data (JPEG), falling
+// back to the file's modified time. Returns "YYYY-MM-DD" or null.
+async function photoDate(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    const view = new DataView(buf);
+    if (view.getUint16(0) === 0xffd8) { // JPEG
+      let offset = 2;
+      while (offset + 4 < view.byteLength) {
+        const marker = view.getUint16(offset);
+        const size = view.getUint16(offset + 2);
+        if (marker === 0xffe1 && view.getUint32(offset + 4) === 0x45786966) { // APP1 "Exif"
+          const tiff = offset + 10;
+          const little = view.getUint16(tiff) === 0x4949;
+          const u16 = (o) => view.getUint16(o, little);
+          const u32 = (o) => view.getUint32(o, little);
+          const readIfd = (ifdOffset) => {
+            const tags = {};
+            const count = u16(tiff + ifdOffset);
+            for (let i = 0; i < count; i++) {
+              const e = tiff + ifdOffset + 2 + i * 12;
+              tags[u16(e)] = e;
+            }
+            return tags;
+          };
+          const ascii = (entryOffset) => {
+            const count = u32(entryOffset + 4);
+            const start = count <= 4 ? entryOffset + 8 : tiff + u32(entryOffset + 8);
+            let s = "";
+            for (let i = 0; i < count - 1; i++) s += String.fromCharCode(view.getUint8(start + i));
+            return s;
+          };
+          const ifd0 = readIfd(u32(tiff + 4));
+          let tags = ifd0;
+          if (ifd0[0x8769]) tags = { ...ifd0, ...readIfd(u32(ifd0[0x8769] + 8)) };
+          const raw = tags[0x9003] ? ascii(tags[0x9003])
+            : tags[0x0132] ? ascii(tags[0x0132]) : null;
+          const m = raw && raw.match(/(\d{4}):(\d{2}):(\d{2})/);
+          if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+        }
+        if ((marker & 0xff00) !== 0xff00) break;
+        offset += 2 + size;
+      }
+    }
+  } catch { /* fall through */ }
+  if (file.lastModified) {
+    return new Date(file.lastModified).toLocaleDateString("en-CA");
+  }
+  return null;
+}
+
 // Compress photos in the browser so uploads stay small and fast.
 $("photo-input").addEventListener("change", async (event) => {
   const files = [...event.target.files];
+  if (files.length && !dateEdited) {
+    const taken = await photoDate(files[0]);
+    if (taken) $("date").value = taken;
+  }
   for (const file of files) {
     if (keepPhotoUrls.length + pendingPhotos.length >= 8) break;
     try {
