@@ -1277,10 +1277,6 @@ function renderRecords() {
     <h3 class="rec-h">Records</h3>
     ${best ? row("Best burrito", esc(best.place), `${fmt(best.overall)} combined`) : ""}
     ${worst && worst !== best ? row("Roughest outing", esc(worst.place), `${fmt(worst.overall)} combined`) : ""}
-    ${row("First rated", esc([...entries].sort((a, b) => a.date.localeCompare(b.date))[0].place),
-      fmtDate([...entries].sort((a, b) => a.date.localeCompare(b.date))[0].date))}
-    ${row("Latest", esc([...entries].sort((a, b) => b.date.localeCompare(a.date))[0].place),
-      fmtDate([...entries].sort((a, b) => b.date.localeCompare(a.date))[0].date))}
   `;
   loadLeaflet().then(() => {
     const map = L.map("rec-map", { scrollWheelZoom: false });
