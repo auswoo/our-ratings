@@ -326,6 +326,38 @@
     display: flex; align-items: center; justify-content: center; font-size: 24px; }
   .photo-row .photo-thumbs { margin-top: 0; }
   #comments { min-height: 64px; }
+
+  /* ---- fluidity pass ---- */
+  body, dialog, .sheet-head, .entry, .character, .seam-heart {
+    transition: background-color .25s ease, color .25s ease, border-color .25s ease; }
+  #passcode-dialog { transition: transform .25s ease, background-color .25s ease; }
+  dialog[open] { animation: dialog-pop .28s cubic-bezier(.2,.9,.3,1.2); }
+  #entry-dialog[open] { animation: sheet-up .32s cubic-bezier(.32,.72,.24,1); }
+  dialog::backdrop { animation: backdrop-in .25s ease; }
+  @keyframes dialog-pop { from { opacity: 0; scale: .94; } }
+  @keyframes sheet-up { from { transform: translateY(48px); opacity: .4; } }
+  @keyframes backdrop-in { from { opacity: 0; } }
+  .entry.open .panel { animation: panel-in .3s ease; }
+  @keyframes panel-in { from { opacity: 0; transform: translateY(-6px); } }
+  .character:active img { transform: scale(.96); }
+  .character, .row, .seam-heart, .theme-icon-btn { -webkit-touch-callout: none; user-select: none; }
+  .character img, .thumb, .rowsub img, .who img { -webkit-user-drag: none; user-select: none; }
+  .row:active { background: var(--track); }
+  .row { border-radius: 6px; transition: background-color .15s ease; }
+  .text-btn:active, .cancel-btn:active { opacity: .55; }
+  .save-btn { transition: transform .12s ease, opacity .15s ease; }
+  .save-btn:active:not(:disabled) { transform: scale(.96); }
+  .theme-icon-btn:active { transform: scale(.9) rotate(20deg); }
+  .theme-icon-btn { transition: transform .2s ease, color .2s ease, border-color .25s ease; }
+  .scorebar i { transition: background-color .1s ease; }
+  .bar i { transition: width .45s cubic-bezier(.2,.8,.3,1); }
+  .gallery { -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  input, textarea, select { font-size: max(16px, 1em); }
+  ::selection { background: var(--leaf); color: #fff; }
+  @media (prefers-reduced-motion: reduce) {
+    dialog[open], #entry-dialog[open], dialog::backdrop, .entry.open .panel { animation: none; }
+    body, dialog, .entry, .character, .seam-heart, .bar i, .scorebar i { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -645,7 +677,7 @@ function render() {
     return key(b) - key(a) || b.date.localeCompare(a.date);
   });
   const shown = [...pending, ...done];
-  if (!shown.some((e) => e.id === openId)) openId = shown[0]?.id ?? null;
+  if (!shown.some((e) => e.id === openId)) openId = null;
   let rank = 0;
   $("main").innerHTML =
     `<section class="board">${shown.map((e) => entryHtml(e, e.complete ? rank++ : null)).join("")}</section>`;
