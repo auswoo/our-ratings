@@ -49,26 +49,26 @@ export async function onRequestPost({ request, env }) {
   const row = {
     id, place: entry.place, item: entry.item, date: entry.date,
     monkey_tortilla: null, monkey_fillings: null, monkey_salsa: null,
-    monkey_value: null, monkey_comments: "",
+    monkey_value: null, monkey_overall: null, monkey_comments: "",
     tree_tortilla: null, tree_fillings: null, tree_salsa: null,
-    tree_value: null, tree_comments: "",
+    tree_value: null, tree_overall: null, tree_comments: "",
     lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(stored.keys), created_at: now,
   };
-  for (const f of ["tortilla", "fillings", "salsa", "value"]) row[`${p}_${f}`] = entry[f];
+  for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = entry[f];
   row[`${p}_comments`] = entry.comments;
 
   await env.DB.prepare(
     `INSERT INTO entries
        (id, place, item, date,
-        monkey_tortilla, monkey_fillings, monkey_salsa, monkey_value, monkey_comments,
-        tree_tortilla, tree_fillings, tree_salsa, tree_value, tree_comments,
+        monkey_tortilla, monkey_fillings, monkey_salsa, monkey_value, monkey_overall, monkey_comments,
+        tree_tortilla, tree_fillings, tree_salsa, tree_value, tree_overall, tree_comments,
         lat, lng, photo_keys, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     row.id, row.place, row.item, row.date,
-    row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_comments,
-    row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_comments,
+    row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_overall, row.monkey_comments,
+    row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_overall, row.tree_comments,
     row.lat, row.lng, row.photo_keys, row.created_at
   ).run();
 
