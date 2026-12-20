@@ -872,7 +872,7 @@ function openForm(entry = null, person = null) {
   renderPhotoThumbs();
   $("photo-input").value = "";
 
-  const saved = localStorage.getItem("bb-passcode");
+  const saved = localStorage.getItem("bb-passcode") || sessionPasscode;
   $("passcode-field").style.display = saved ? "none" : "";
   $("passcode").value = "";
   if (!document.body.classList.contains("locked")) lockScroll();
@@ -1017,7 +1017,7 @@ $("entry-form").addEventListener("submit", async (event) => {
   saveBtn.disabled = true;
   saveBtn.textContent = "Saving…";
   try {
-    const passcode = localStorage.getItem("bb-passcode") || $("passcode").value.trim();
+    const passcode = localStorage.getItem("bb-passcode") || sessionPasscode || $("passcode").value.trim();
     if (!passcode) throw new Error("Enter your passcode.");
     const payload = {
       person: formPerson,
