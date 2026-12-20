@@ -1,10 +1,13 @@
-import { json, requireRater, validateEntry, decodePhoto, rowToEntry } from "../../_lib.js";
+import { json, requireRater, validateEntry, rowToEntry, MAX_PHOTOS } from "../../_lib.js";
+import { storePhotos } from "../entries.js";
 
 async function getEntry(env, id) {
   return env.DB.prepare("SELECT * FROM entries WHERE id = ?").bind(id).first();
 }
 
-// PUT /api/entries/:id — edit a joint entry (either passcode).
+// PUT /api/entries/:id — add or edit YOUR half (scores + your comment),
+// plus shared fields (place, item, date, photos). Either person, shared
+// passcode; the other half is left untouched.
 export async function onRequestPut({ request, env, params }) {
   const auth = await requireRater(request, env);
   if (auth.error) return auth.error;
@@ -21,39 +24,45 @@ export async function onRequestPut({ request, env, params }) {
   const { entry, error } = validateEntry(body);
   if (error) return error;
 
-  const photo = decodePhoto(body.photo);
-  if (photo.error) return photo.error;
+  // Photos: keep the ones the form kept, add newly uploaded ones,
+  // delete removed ones from KV.
+  let oldKeys = [];
+  try { oldKeys = JSON.parse(existing.photo_keys || "[]"); } catch { oldKeys = []; }
+  const keepUrls = entry.keepPhotos ?? oldKeys.map((k) => `/api/photo/${k}`);
+  const keepKeys = oldKeys.filter((k) => keepUrls.includes(`/api/photo/${k}`));
+  const removedKeys = oldKeys.filter((k) => !keepKeys.includes(k));
 
-  let photoKey = existing.photo_key;
-  if (photo.bytes) {
-    photoKey = `${params.id}-${Date.now()}.jpg`;
-    await env.PHOTOS.put(photoKey, photo.bytes, {
-      metadata: { contentType: photo.contentType },
-    });
-    if (existing.photo_key) await env.PHOTOS.delete(existing.photo_key);
-  }
+  const stored = await storePhotos(env, params.id, body.photos);
+  if (stored.error) return stored.error;
+  const photoKeys = [...keepKeys, ...stored.keys].slice(0, MAX_PHOTOS);
+  for (const k of removedKeys) await env.PHOTOS.delete(k);
+
+  const p = entry.person;
+  const row = {
+    ...existing,
+    place: entry.place, item: entry.item, date: entry.date,
+    photo_keys: JSON.stringify(photoKeys),
+  };
+  for (const f of ["tortilla", "fillings", "salsa", "value"]) row[`${p}_${f}`] = entry[f];
+  row[`${p}_comments`] = entry.comments;
 
   await env.DB.prepare(
     `UPDATE entries SET place = ?, item = ?, date = ?,
-       monkey_tortilla = ?, monkey_fillings = ?, monkey_salsa = ?, monkey_value = ?,
-       tree_tortilla = ?, tree_fillings = ?, tree_salsa = ?, tree_value = ?,
-       comments = ?, photo_key = ?
+       monkey_tortilla = ?, monkey_fillings = ?, monkey_salsa = ?, monkey_value = ?, monkey_comments = ?,
+       tree_tortilla = ?, tree_fillings = ?, tree_salsa = ?, tree_value = ?, tree_comments = ?,
+       photo_keys = ?
      WHERE id = ?`
   ).bind(
-    entry.place, entry.item, entry.date,
-    entry.monkey_tortilla, entry.monkey_fillings, entry.monkey_salsa, entry.monkey_value,
-    entry.tree_tortilla, entry.tree_fillings, entry.tree_salsa, entry.tree_value,
-    entry.comments, photoKey, params.id
+    row.place, row.item, row.date,
+    row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_comments,
+    row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_comments,
+    row.photo_keys, params.id
   ).run();
 
-  return json({
-    entry: rowToEntry({
-      ...existing, ...entry, photo_key: photoKey,
-    }),
-  });
+  return json({ entry: rowToEntry(row) });
 }
 
-// DELETE /api/entries/:id — delete a joint entry (either passcode).
+// DELETE /api/entries/:id — delete the whole entry (shared passcode).
 export async function onRequestDelete({ request, env, params }) {
   const auth = await requireRater(request, env);
   if (auth.error) return auth.error;
@@ -62,6 +71,8 @@ export async function onRequestDelete({ request, env, params }) {
   if (!existing) return json({ error: "That entry is gone." }, 404);
 
   await env.DB.prepare("DELETE FROM entries WHERE id = ?").bind(params.id).run();
-  if (existing.photo_key) await env.PHOTOS.delete(existing.photo_key);
+  let keys = [];
+  try { keys = JSON.parse(existing.photo_keys || "[]"); } catch { keys = []; }
+  for (const k of keys) await env.PHOTOS.delete(k);
   return json({ ok: true });
 }
