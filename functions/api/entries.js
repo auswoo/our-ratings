@@ -52,6 +52,7 @@ export async function onRequestPost({ request, env }) {
     monkey_value: null, monkey_comments: "",
     tree_tortilla: null, tree_fillings: null, tree_salsa: null,
     tree_value: null, tree_comments: "",
+    lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(stored.keys), created_at: now,
   };
   for (const f of ["tortilla", "fillings", "salsa", "value"]) row[`${p}_${f}`] = entry[f];
@@ -62,13 +63,13 @@ export async function onRequestPost({ request, env }) {
        (id, place, item, date,
         monkey_tortilla, monkey_fillings, monkey_salsa, monkey_value, monkey_comments,
         tree_tortilla, tree_fillings, tree_salsa, tree_value, tree_comments,
-        photo_keys, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        lat, lng, photo_keys, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     row.id, row.place, row.item, row.date,
     row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_comments,
     row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_comments,
-    row.photo_keys, row.created_at
+    row.lat, row.lng, row.photo_keys, row.created_at
   ).run();
 
   return json({ entry: rowToEntry(row) }, 201);

@@ -100,6 +100,10 @@ export function validateEntry(body) {
       ? body.date
       : new Date().toISOString().slice(0, 10),
     comments: String(body.comments || "").trim().slice(0, 1000),
+    lat: Number.isFinite(Number(body.lat)) && body.lat !== null && Math.abs(Number(body.lat)) <= 90
+      ? Number(body.lat) : null,
+    lng: Number.isFinite(Number(body.lng)) && body.lng !== null && Math.abs(Number(body.lng)) <= 180
+      ? Number(body.lng) : null,
     keepPhotos: Array.isArray(body.keepPhotos)
       ? body.keepPhotos.filter((u) => typeof u === "string").slice(0, 8)
       : null,
@@ -173,6 +177,8 @@ export function rowToEntry(row) {
     overall: complete
       ? Math.round(((monkey.overall + tree.overall) / 2) * 10) / 10
       : null,
+    lat: row.lat ?? null,
+    lng: row.lng ?? null,
     photoUrls: photoKeys.map((k) => `/api/photo/${k}`),
     createdAt: row.created_at,
   };
