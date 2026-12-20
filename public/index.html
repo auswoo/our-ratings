@@ -108,6 +108,23 @@
   .characters.kissing .character.monkey img { transform: translateX(34px) rotate(7deg); }
   .characters.kissing .character.tree img { transform: translateX(-34px) rotate(-7deg); }
   .characters.kissing .seam-heart { transform: translate(-50%, -50%) scale(1.35); }
+  .characters.waddling .character img { transition: none; }
+  .characters.waddling .character.monkey img { animation: waddle-l .75s ease-in-out; }
+  .characters.waddling .character.tree img { animation: waddle-r .75s ease-in-out; }
+  @keyframes waddle-l {
+    0% { transform: translateX(34px) rotate(7deg); }
+    25% { transform: translateX(25px) translateY(-5px) rotate(-5deg); }
+    50% { transform: translateX(15px) rotate(5deg); }
+    75% { transform: translateX(6px) translateY(-4px) rotate(-4deg); }
+    100% { transform: translateX(0) rotate(0); }
+  }
+  @keyframes waddle-r {
+    0% { transform: translateX(-34px) rotate(-7deg); }
+    25% { transform: translateX(-25px) translateY(-5px) rotate(5deg); }
+    50% { transform: translateX(-15px) rotate(-5deg); }
+    75% { transform: translateX(-6px) translateY(-4px) rotate(4deg); }
+    100% { transform: translateX(0) rotate(0); }
+  }
   .kiss-heart { position: absolute; left: 50%; top: 34%; color: #e5484d; z-index: 3;
     pointer-events: none; animation: kiss-float 1.4s ease-out forwards; }
   .kiss-heart svg { display: block; }
@@ -118,6 +135,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .character img, .seam-heart { transition: none; }
+    .characters.waddling .character img { animation: none; }
     .kiss-heart { animation: none; opacity: 0; }
   }
   .character { background: none; border: none; padding: 18px 8px 20px;
@@ -513,7 +531,11 @@ function bindCharacters() {
         wrap.appendChild(s);
         setTimeout(() => s.remove(), 2200);
       }
-      setTimeout(() => wrap.classList.remove("kissing"), 1600);
+      setTimeout(() => {
+        wrap.classList.remove("kissing");
+        wrap.classList.add("waddling");
+        setTimeout(() => wrap.classList.remove("waddling"), 800);
+      }, 1600);
     });
     wrap.appendChild(heart);
   }
