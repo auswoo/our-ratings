@@ -1,8 +1,9 @@
 // Shared helpers for the breakfast burrito ratings API.
 //
-// Two raters, each with their own passcode. Passcodes live in Cloudflare
-// secrets (PASSCODE_1, PASSCODE_2) — never in this repo. Names are plain
-// vars (NAME_1, NAME_2) in wrangler.toml.
+// Monkey and Tree rate separately: one entry, two halves, combined
+// score once both are in. One shared passcode lives in the Cloudflare
+// secret PASSCODE_1 — never in this repo. Tapping a character declares
+// who is rating (honor system).
 
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -75,36 +76,45 @@ export async function requireRater(request, env) {
 }
 
 const RATING_FIELDS = ["tortilla", "fillings", "salsa", "value"];
+export const PEOPLE = ["monkey", "tree"];
 
-// Validate an entry payload. Returns { entry } or { error: Response }.
+// One burrito, two halves: each person submits only their own scores
+// and comment. A half is either fully present or fully absent.
+// Validate a create/edit payload. Returns { entry } or { error }.
 export function validateEntry(body) {
   if (!body || typeof body !== "object") {
     return { error: json({ error: "Missing entry data." }, 400) };
+  }
+  const person = body.person;
+  if (!PEOPLE.includes(person)) {
+    return { error: json({ error: "Tap Monkey or Tree first." }, 400) };
   }
   const place = String(body.place || "").trim().slice(0, 120);
   if (!place) return { error: json({ error: "Add where it's from." }, 400) };
 
   const entry = {
+    person,
     place,
     item: String(body.item || "").trim().slice(0, 120),
     date: /^\d{4}-\d{2}-\d{2}$/.test(body.date || "")
       ? body.date
       : new Date().toISOString().slice(0, 10),
     comments: String(body.comments || "").trim().slice(0, 1000),
+    keepPhotos: Array.isArray(body.keepPhotos)
+      ? body.keepPhotos.filter((u) => typeof u === "string").slice(0, 8)
+      : null,
   };
-  // Monkey and Tree always rate together: every entry carries both
-  // sets of scores, sent as body.monkey / body.tree.
-  for (const person of ["monkey", "tree"]) {
-    for (const field of RATING_FIELDS) {
-      const v = Number(body[person]?.[field]);
-      if (!Number.isFinite(v) || v < 0 || v > 10) {
-        return { error: json({ error: `Rate the ${field} from 0 to 10 for both of you.` }, 400) };
-      }
-      entry[`${person}_${field}`] = Math.round(v * 2) / 2; // half-point steps
+  for (const field of RATING_FIELDS) {
+    const v = Number(body.ratings?.[field]);
+    if (!Number.isFinite(v) || v < 0 || v > 10) {
+      return { error: json({ error: `Rate the ${field} from 0 to 10.` }, 400) };
     }
+    entry[field] = Math.round(v * 2) / 2; // half-point steps
   }
   return { entry };
 }
+
+export const MAX_PHOTOS = 8;
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
@@ -131,6 +141,9 @@ export function decodePhoto(photo) {
 }
 
 function personScores(row, person) {
+  if (row[`${person}_tortilla`] === null || row[`${person}_tortilla`] === undefined) {
+    return null; // this half hasn't been rated yet
+  }
   const scores = {};
   let total = 0;
   for (const field of RATING_FIELDS) {
@@ -138,13 +151,16 @@ function personScores(row, person) {
     total += scores[field];
   }
   scores.overall = Math.round((total / 4) * 10) / 10;
+  scores.comments = row[`${person}_comments`] || "";
   return scores;
 }
 
 export function rowToEntry(row) {
   const monkey = personScores(row, "monkey");
   const tree = personScores(row, "tree");
-  const overall = Math.round(((monkey.overall + tree.overall) / 2) * 10) / 10;
+  const complete = Boolean(monkey && tree);
+  let photoKeys = [];
+  try { photoKeys = JSON.parse(row.photo_keys || "[]"); } catch { photoKeys = []; }
   return {
     id: row.id,
     place: row.place,
@@ -152,9 +168,12 @@ export function rowToEntry(row) {
     date: row.date,
     monkey,
     tree,
-    overall,
-    comments: row.comments,
-    photoUrl: row.photo_key ? `/api/photo/${row.photo_key}` : null,
+    complete,
+    waitingOn: complete ? null : monkey ? "tree" : "monkey",
+    overall: complete
+      ? Math.round(((monkey.overall + tree.overall) / 2) * 10) / 10
+      : null,
+    photoUrls: photoKeys.map((k) => `/api/photo/${k}`),
     createdAt: row.created_at,
   };
 }
