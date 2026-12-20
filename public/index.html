@@ -299,10 +299,9 @@
     padding: calc(14px + env(safe-area-inset-top)) 0 12px;
     border-bottom: 1px solid var(--line); margin-bottom: 18px; }
   .sheet-head h2 { margin: 0; font-size: 17px; }
-  .sheet-head .cancel-btn { border: none; padding: 6px 2px; color: var(--muted);
-    white-space: nowrap; min-width: 64px; text-align: left; background: none; }
-  .sheet-head button:focus { outline: none; }
-  .sheet-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sheet-head .cancel-btn { border: none; padding: 8px 4px; color: var(--muted);
+    white-space: nowrap; text-align: left; background: none; }
+  .sheet-head button:focus, .sheet-head button:focus-visible { outline: none; }
   .sheet-head .save-btn { padding: 8px 16px; }
   #entry-dialog .sheet-actions { display: none; }
   #entry-dialog .field { margin-bottom: 14px; }
@@ -421,6 +420,11 @@
     border: 1px solid var(--line); display: none; z-index: 0; }
   .loc-clear { background: none; border: none; color: var(--muted); padding: 8px 0;
     font-size: 13px; cursor: pointer; display: none; }
+
+  .overall-row { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .overall-row .slider-head span { font-weight: 700; font-size: 16px; }
+  .overall-row .slider-head output { font-size: 22px; font-weight: 750; }
+  .overall-row .scorebar { height: 40px; }
 </style>
 </head>
 <body>
@@ -513,7 +517,6 @@
     </div>
 
     <div id="rater-fields"></div>
-    <p class="form-overall"><span>Overall</span><strong id="form-overall">5.0</strong></p>
 
     <div class="field">
       <textarea id="comments" maxlength="1000" placeholder="Comments" aria-label="Comments"></textarea>
@@ -897,7 +900,16 @@ for (const [person, name] of PEOPLE) {
       <div class="scorebar" id="rating-${person}-${key}" role="slider" tabindex="0"
         aria-label="${label}" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5"
         data-value="5">${"<i></i>".repeat(20)}</div>
-    </div>`).join("");
+    </div>`).join("") + `
+    <div class="slider-row overall-row">
+      <div class="slider-head">
+        <span>Overall</span>
+        <output id="rating-${person}-overall-out">5.0</output>
+      </div>
+      <div class="scorebar" id="rating-${person}-overall" role="slider" tabindex="0"
+        aria-label="Overall" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5"
+        data-value="5">${"<i></i>".repeat(20)}</div>
+    </div>`;
   raterFields.appendChild(fs);
   fs.querySelectorAll(".scorebar").forEach((bar) => {
     const setFromEvent = (event) => {
@@ -937,16 +949,15 @@ function scoreValue(person, key) {
 }
 
 function personFormOverall(person) {
-  return RATING_FIELDS.reduce((s, [key]) => s + scoreValue(person, key), 0) / 4;
+  return scoreValue(person, "overall");
 }
 
 function updateFormOverall() {
   for (const [person] of PEOPLE) {
-    for (const [key] of RATING_FIELDS) {
+    for (const [key] of [...RATING_FIELDS, ["overall"]]) {
       $(`rating-${person}-${key}-out`).textContent = fmt(scoreValue(person, key));
     }
   }
-  $("form-overall").textContent = fmt(personFormOverall(formPerson || "monkey"));
 }
 
 function openForm(entry = null, person = null) {
@@ -974,6 +985,7 @@ function openForm(entry = null, person = null) {
     for (const [key] of RATING_FIELDS) {
       setScore($(`rating-${p}-${key}`), entry?.[p]?.[key] ?? 5);
     }
+    setScore($(`rating-${p}-overall`), entry?.[p]?.overall ?? 5);
   }
   updateFormOverall();
 
@@ -1140,7 +1152,7 @@ $("entry-form").addEventListener("submit", async (event) => {
       photos: pendingPhotos,
       keepPhotos: keepPhotoUrls,
     };
-    for (const [key] of RATING_FIELDS) {
+    for (const [key] of [...RATING_FIELDS, ["overall"]]) {
       payload.ratings[key] = scoreValue(formPerson, key);
     }
 
