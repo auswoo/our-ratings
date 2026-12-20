@@ -50,6 +50,10 @@
   body.locked { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden; }
   button { touch-action: manipulation; }
   dialog { overscroll-behavior: contain; }
+  #passcode-dialog { max-height: calc(var(--vvh, 100dvh) - 32px);
+    transform: translateY(calc((var(--vvh, 100dvh) - 100dvh) / 2 + var(--vvt, 0px)));
+    transition: transform .25s ease; }
+  #entry-dialog { height: var(--vvh, 100dvh); top: var(--vvt, 0px); bottom: auto; }
   .sheet { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   body {
     background: var(--bg); color: var(--ink); font-family: var(--sans);
@@ -286,7 +290,7 @@
   #entry-dialog { position: fixed; inset: 0; width: 100%; height: 100dvh;
     max-width: none; max-height: none; margin: 0; border: none; border-radius: 0;
     background: var(--bg); }
-  #entry-dialog .sheet { height: 100dvh; max-height: none; overflow-y: auto;
+  #entry-dialog .sheet { height: 100%; max-height: none; overflow-y: auto;
     padding: 0 20px calc(20px + env(safe-area-inset-bottom));
     max-width: 560px; margin: 0 auto; box-sizing: border-box;
     -webkit-overflow-scrolling: touch; }
@@ -544,6 +548,19 @@ function bindCharacters() {
     });
     wrap.appendChild(heart);
   }
+}
+
+// Track the visual viewport so dialogs sit above the keyboard, app-style.
+function syncVisualViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  document.documentElement.style.setProperty("--vvh", vv.height + "px");
+  document.documentElement.style.setProperty("--vvt", vv.offsetTop + "px");
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener("resize", syncVisualViewport);
+  visualViewport.addEventListener("scroll", syncVisualViewport);
+  syncVisualViewport();
 }
 
 let lockedScrollY = 0;
