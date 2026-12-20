@@ -80,7 +80,16 @@
   .hotspot.tree { right: 0; }
   .hotspot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-  .people { display: flex; gap: 28px; margin-top: 16px; }
+  .characters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    margin-top: 20px; border-bottom: 1px solid var(--line); }
+  .character { background: none; border: none; padding: 0 0 16px; text-align: center; color: var(--ink); }
+  .character img { height: clamp(170px, 42vw, 260px); width: 100%; object-fit: contain;
+    object-position: center bottom; display: block; transition: transform .18s ease; }
+  .character:hover img, .character:focus-visible img { transform: translateY(-4px); }
+  .character .c-name { font-size: 16px; font-weight: 700; margin-top: 10px; }
+  .character .c-sub { font-size: 13px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .character .c-cta { font-size: 13px; font-weight: 600; color: var(--accent); margin-top: 6px; }
+  .people { display: none; }
   .person-btn { background: none; border: none; border-bottom: 2px solid transparent;
     padding: 0 0 8px; display: flex; align-items: center; gap: 10px; text-align: left; }
   .person-btn img { width: 40px; height: 40px; }
@@ -198,17 +207,9 @@
   <h1 class="hero-dynamic" id="headline">Breakfast burritos, rated together</h1>
   <div class="updated-row">
     <p class="hero-updated" id="subline">Monkey and Tree</p>
-    <button class="add-btn" id="add-btn">Add a burrito +</button>
   </div>
 
-  <div class="picnic" id="picnic" data-focus="">
-    <img class="scene" src="monkey-tree.jpg" alt="A monkey and a tree eating breakfast burritos at a picnic">
-    <div class="shade left"></div>
-    <div class="shade right"></div>
-    <button class="hotspot monkey" data-character="monkey" aria-pressed="false" aria-label="Sort by Monkey's ratings"></button>
-    <button class="hotspot tree" data-character="tree" aria-pressed="false" aria-label="Sort by Tree's ratings"></button>
-  </div>
-  <div class="people" id="people"></div>
+  <div class="characters" id="characters"></div>
 
   <div class="hero-stats" id="hero-stats" hidden>
     <div class="hs-lab">Average combined score</div>
@@ -225,6 +226,27 @@
   <main id="main"><p class="status">Loading…</p></main>
   <footer>Tortilla, fillings, salsa, and value — each out of 10, rated together.</footer>
 </div>
+
+<dialog id="passcode-dialog">
+  <form class="sheet" id="passcode-form" method="dialog">
+    <div style="text-align:center; margin-bottom:8px">
+      <img id="passcode-face" src="faces/monkey-happy.png" alt="" style="width:72px;height:72px">
+    </div>
+    <h2 id="passcode-title" style="text-align:center">Monkey, is that you?</h2>
+    <p class="form-error" id="passcode-error"></p>
+    <div class="field">
+      <label for="passcode-input">Your passcode</label>
+      <input type="password" id="passcode-input" autocomplete="current-password" inputmode="numeric">
+      <label class="remember" style="margin-top:10px">
+        <input type="checkbox" id="passcode-remember" checked> Remember it on this device
+      </label>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="cancel-btn" id="passcode-cancel">Cancel</button>
+      <button type="submit" class="save-btn" id="passcode-submit">Continue</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="entry-dialog">
   <form class="sheet" id="entry-form" method="dialog">
@@ -350,32 +372,75 @@ function setSort(mode) {
   sortMode = mode;
   document.querySelectorAll("[data-sort]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.sort === mode)));
-  const focus = mode === "monkey" || mode === "tree" ? mode : "";
-  $("picnic").dataset.focus = focus;
-  document.querySelectorAll("[data-character]").forEach((btn) =>
-    btn.setAttribute("aria-pressed", String(focus === btn.dataset.character)));
   render();
 }
 
 document.querySelectorAll("[data-sort]").forEach((btn) =>
   btn.addEventListener("click", () => setSort(btn.dataset.sort)));
-document.querySelectorAll("[data-character]").forEach((btn) =>
-  btn.addEventListener("click", () =>
-    setSort(sortMode === btn.dataset.character ? "overall" : btn.dataset.character)));
 
 // ---------- rendering ----------
 function personAvg(person) {
   return entries.reduce((s, e) => s + e[person].overall, 0) / entries.length;
 }
 
+function charactersHtml() {
+  return PEOPLE.map(([person, name]) => `
+    <button class="character" data-add-as="${person}" aria-label="Add a rating as ${name}">
+      <img src="${person}-full.png" alt="${name} holding a breakfast burrito">
+      <div class="c-name">${name}</div>
+      <div class="c-sub">${entries.length ? fmt(personAvg(person)) + " average" : "No ratings yet"}</div>
+      <div class="c-cta">Tap to add a rating</div>
+    </button>`).join("");
+}
+
+let addingAs = null;
+function bindCharacters() {
+  document.querySelectorAll("[data-add-as]").forEach((btn) =>
+    btn.addEventListener("click", () => startAdd(btn.dataset.addAs)));
+}
+
+async function startAdd(person) {
+  addingAs = person;
+  if (localStorage.getItem("bb-passcode")) { openForm(); return; }
+  const name = person === "monkey" ? "Monkey" : "Tree";
+  $("passcode-face").src = `faces/${person}-happy.png`;
+  $("passcode-title").textContent = `${name}, is that you?`;
+  $("passcode-error").style.display = "none";
+  $("passcode-input").value = "";
+  $("passcode-dialog").showModal();
+  $("passcode-input").focus();
+}
+
+$("passcode-cancel").addEventListener("click", () => $("passcode-dialog").close());
+$("passcode-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const passcode = $("passcode-input").value.trim();
+  const btn = $("passcode-submit");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/me", { headers: { "x-passcode": passcode } });
+    if (!res.ok) throw new Error("That passcode isn't right.");
+    if ($("passcode-remember").checked) localStorage.setItem("bb-passcode", passcode);
+    signedIn = true;
+    $("passcode-dialog").close();
+    openForm();
+  } catch (err) {
+    const el = $("passcode-error");
+    el.textContent = err.message;
+    el.style.display = "block";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function render() {
   if (entries.length === 0) {
     $("headline").textContent = "Breakfast burritos, rated together";
     $("subline").textContent = "Nothing rated yet. First one's on you two.";
-    $("people").innerHTML = "";
+    $("characters").innerHTML = charactersHtml(); bindCharacters();
     $("hero-stats").hidden = true;
     $("controls").hidden = true;
-    $("main").innerHTML = '<p class="empty">Tap “Add a burrito” to rate the first one together.</p>';
+    $("main").innerHTML = '<p class="empty">Tap Monkey or Tree to rate the first one together.</p>';
     return;
   }
   const top = [...entries].sort((a, b) => b.overall - a.overall)[0];
@@ -385,17 +450,8 @@ function render() {
     : `${top.place} opens the board at ${fmt(top.overall)}.`;
   $("subline").textContent = `${entries.length} rated together`;
 
-  $("people").innerHTML = PEOPLE.map(([person, name]) => `
-    <button class="person-btn" data-person="${person}" aria-pressed="${sortMode === person}">
-      ${face(person, personAvg(person))}
-      <span>
-        <span class="p-name">${name}</span><br>
-        <span class="p-avg">${fmt(personAvg(person))} average</span>
-      </span>
-    </button>`).join("");
-  document.querySelectorAll("[data-person]").forEach((btn) =>
-    btn.addEventListener("click", () =>
-      setSort(sortMode === btn.dataset.person ? "overall" : btn.dataset.person)));
+  $("characters").innerHTML = charactersHtml();
+  bindCharacters();
 
   $("hero-stats").hidden = false;
   $("hs-val").textContent =
@@ -546,7 +602,6 @@ function openForm(entry = null) {
   $("entry-dialog").showModal();
 }
 
-$("add-btn").addEventListener("click", () => openForm());
 $("cancel-btn").addEventListener("click", () => $("entry-dialog").close());
 
 // Compress the photo in the browser so uploads stay small and fast.
