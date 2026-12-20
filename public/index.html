@@ -180,7 +180,8 @@
 
   dialog { border: 1px solid var(--line-dark); border-radius: 12px; padding: 0;
     background: var(--surface); color: var(--ink);
-    width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); }
+    width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
+    position: fixed; inset: 0; margin: auto; height: fit-content; }
   dialog::backdrop { background: rgba(0,0,0,.55); }
   .sheet { padding: 20px; overflow-y: auto; max-height: calc(100dvh - 32px); }
   .sheet h2 { margin-bottom: 16px; font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
