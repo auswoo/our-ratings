@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Our ratings — breakfast burritos</title>
+<title>Two Halves — breakfast burritos</title>
 <meta name="description" content="Monkey and Tree rate breakfast burritos, together.">
-<meta property="og:title" content="Our ratings">
+<meta property="og:title" content="Two Halves">
 <meta property="og:description" content="Monkey and Tree rate breakfast burritos, together.">
 <meta name="theme-color" content="#fafafa">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Two Halves">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <script>
   // Set the theme before first paint so the page doesn't flash.
   (function () {
@@ -265,13 +267,6 @@
   <div class="characters" id="characters"></div>
   <p class="tap-hint">Tap Monkey or Tree to add a rating</p>
 
-  <div class="metric-toggle" id="controls" hidden>
-    <button data-sort="overall" aria-pressed="true">Combined</button>
-    <button data-sort="monkey" aria-pressed="false">Monkey</button>
-    <button data-sort="tree" aria-pressed="false">Tree</button>
-    <button data-sort="date" aria-pressed="false">Newest</button>
-  </div>
-
   <main id="main"><p class="status">Loading…</p></main>
 </div>
 
@@ -483,14 +478,12 @@ $("passcode-form").addEventListener("submit", async (event) => {
 function render() {
   if (entries.length === 0) {
     $("characters").innerHTML = charactersHtml(); bindCharacters();
-    $("controls").hidden = true;
     $("main").innerHTML = '<p class="empty">Nothing rated yet.</p>';
     return;
   }
   $("characters").innerHTML = charactersHtml();
   bindCharacters();
 
-  $("controls").hidden = false;
   const pending = entries.filter((e) => !e.complete);
   const done = entries.filter((e) => e.complete).sort((a, b) => {
     if (sortMode === "date") return b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
