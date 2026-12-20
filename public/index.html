@@ -49,6 +49,7 @@
   html { overscroll-behavior-y: none; }
   body.locked { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden; }
   button { touch-action: manipulation; }
+  button:focus:not(:focus-visible) { outline: none; }
   dialog { overscroll-behavior: contain; }
   #passcode-dialog { max-height: calc(var(--vvh, 100dvh) - 32px);
     transform: translateY(calc((var(--vvh, 100dvh) - 100dvh) / 2 + var(--vvt, 0px)));
@@ -581,10 +582,13 @@ for (const id of ["passcode-dialog", "entry-dialog"]) {
   });
 }
 
-async function startAdd(person) {
+let pendingAction = null;
+let sessionPasscode = "";
+function requirePasscode(person, action) {
   addingAs = person;
   localStorage.setItem("bb-person", person);
-  if (localStorage.getItem("bb-passcode")) { openForm(null, person); return; }
+  if (localStorage.getItem("bb-passcode") || sessionPasscode) { action(); return; }
+  pendingAction = action;
   const name = person === "monkey" ? "Monkey" : "Tree";
   $("passcode-face").src = `faces/${person}-happy.png`;
   $("passcode-title").textContent = `${name}, is that you?`;
@@ -595,7 +599,11 @@ async function startAdd(person) {
   $("passcode-input").focus({ preventScroll: true });
 }
 
-$("passcode-cancel").addEventListener("click", () => $("passcode-dialog").close());
+async function startAdd(person) {
+  requirePasscode(person, () => openForm(null, person));
+}
+
+$("passcode-cancel").addEventListener("click", () => { pendingAction = null; $("passcode-dialog").close(); });
 $("passcode-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const passcode = $("passcode-input").value.trim();
@@ -605,9 +613,13 @@ $("passcode-form").addEventListener("submit", async (event) => {
     const res = await fetch("/api/me", { headers: { "x-passcode": passcode } });
     if (!res.ok) throw new Error("That passcode isn't right.");
     if ($("passcode-remember").checked) localStorage.setItem("bb-passcode", passcode);
+    sessionPasscode = passcode;
     signedIn = true;
     $("passcode-dialog").close();
-    openForm(null, addingAs);
+    const action = pendingAction || (() => openForm(null, addingAs));
+    pendingAction = null;
+    render();
+    action();
   } catch (err) {
     const el = $("passcode-error");
     el.textContent = err.message;
@@ -644,9 +656,12 @@ function render() {
     }));
   document.querySelectorAll("[data-edit]").forEach((b) =>
     b.addEventListener("click", () =>
-      openForm(entries.find((e) => e.id === b.dataset.edit), b.dataset.person)));
+      requirePasscode(b.dataset.person, () =>
+        openForm(entries.find((e) => e.id === b.dataset.edit), b.dataset.person))));
   document.querySelectorAll("[data-delete]").forEach((b) =>
-    b.addEventListener("click", () => deleteEntry(entries.find((e) => e.id === b.dataset.delete))));
+    b.addEventListener("click", () =>
+      requirePasscode(localStorage.getItem("bb-person") || "monkey", () =>
+        deleteEntry(entries.find((e) => e.id === b.dataset.delete)))));
 }
 
 function personHtml(entry, person, name) {
@@ -692,13 +707,13 @@ function entryHtml(e, rankIndex) {
   const subFaces = PEOPLE.filter(([p]) => e[p])
     .map(([p]) => `<span>${face(p, e[p].overall)} ${fmt(e[p].overall)}</span>`).join("");
   const waitingName = e.waitingOn === "monkey" ? "Monkey" : "Tree";
-  const actions = signedIn ? `
+  const actions = `
     <div class="own-actions">
       ${PEOPLE.map(([p, name]) => e[p]
         ? `<button class="text-btn" data-edit="${e.id}" data-person="${p}">Edit ${name}'s half</button>`
         : `<button class="text-btn" data-edit="${e.id}" data-person="${p}">Add ${name}'s scores</button>`).join("")}
       <button class="text-btn danger" data-delete="${e.id}">Delete</button>
-    </div>` : "";
+    </div>`;
   const gallery = e.photoUrls?.length ? `
       <div class="gallery${e.photoUrls.length > 1 ? " multi" : ""}">
         ${e.photoUrls.map((u) => `<img class="photo" src="${esc(u)}" alt="Breakfast burrito from ${esc(e.place)}" loading="lazy">`).join("")}
@@ -1013,7 +1028,7 @@ $("entry-form").addEventListener("submit", async (event) => {
 
 async function deleteEntry(entry) {
   if (!confirm(`Delete the rating for ${entry.place}?`)) return;
-  const passcode = localStorage.getItem("bb-passcode");
+  const passcode = localStorage.getItem("bb-passcode") || sessionPasscode;
   const res = await fetch(`/api/entries/${entry.id}`, {
     method: "DELETE",
     headers: { "x-passcode": passcode || "" },
