@@ -1343,29 +1343,54 @@ $("loc-find").addEventListener("click", async () => {
   $("loc-q").value = q;
   const box = $("loc-results");
   box.innerHTML = '<p class="rec-note">Searching…</p>';
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`);
-    const results = await res.json();
-    if (!results.length) {
-      box.innerHTML = '<p class="rec-note">No matches — try adding the city.</p>';
-      return;
-    }
+  const showResults = (results) => {
     box.innerHTML = "";
     for (const r of results) {
       const btn = document.createElement("button");
       btn.type = "button";
-      const parts = r.display_name.split(",");
-      btn.innerHTML = `${esc(parts[0])}<small>${esc(parts.slice(1, 4).join(",").trim())}</small>`;
+      btn.innerHTML = `${esc(r.name)}<small>${esc(r.detail)}</small>`;
       btn.addEventListener("click", () => {
-        formLat = Number(r.lat); formLng = Number(r.lon);
+        formLat = r.lat; formLng = r.lng;
         box.innerHTML = "";
         showLocMap();
       });
       box.appendChild(btn);
     }
+  };
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`);
+    if (!res.ok) throw new Error("nominatim " + res.status);
+    const data = await res.json();
+    if (data.length) {
+      showResults(data.map((r) => {
+        const parts = r.display_name.split(",");
+        return { name: parts[0], detail: parts.slice(1, 4).join(",").trim(),
+                 lat: Number(r.lat), lng: Number(r.lon) };
+      }));
+      return;
+    }
+    throw new Error("empty");
   } catch {
-    box.innerHTML = '<p class="rec-note">Search failed — check connection and retry.</p>';
+    // Fallback geocoder (Photon, also OpenStreetMap data).
+    try {
+      const res = await fetch(
+        `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`);
+      const data = await res.json();
+      const feats = (data.features || []).filter((f) => f.geometry?.coordinates);
+      if (!feats.length) {
+        box.innerHTML = '<p class="rec-note">No matches — try adding the city, or search the street and drag the pin.</p>';
+        return;
+      }
+      showResults(feats.map((f) => ({
+        name: f.properties.name || q,
+        detail: [f.properties.street, f.properties.city, f.properties.state]
+          .filter(Boolean).join(", "),
+        lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+      })));
+    } catch {
+      box.innerHTML = '<p class="rec-note">Search failed — check connection and retry.</p>';
+    }
   }
 });
 </script>
