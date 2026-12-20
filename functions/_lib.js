@@ -1,0 +1,160 @@
+// Shared helpers for the breakfast burrito ratings API.
+//
+// Two raters, each with their own passcode. Passcodes live in Cloudflare
+// secrets (PASSCODE_1, PASSCODE_2) — never in this repo. Names are plain
+// vars (NAME_1, NAME_2) in wrangler.toml.
+
+export function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+function timingSafeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  let diff = ab.length ^ bb.length;
+  const len = Math.max(ab.length, bb.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (ab[i] || 0) ^ (bb[i] || 0);
+  }
+  return diff === 0;
+}
+
+// Returns the rater's name if the passcode matches, otherwise null.
+export function raterForPasscode(env, passcode) {
+  if (!passcode || typeof passcode !== "string") return null;
+  const raters = [
+    { name: env.NAME_1 || "Tree", passcode: env.PASSCODE_1 },
+    { name: env.NAME_2 || "Monkey", passcode: env.PASSCODE_2 },
+  ];
+  for (const r of raters) {
+    if (r.passcode && timingSafeEqual(passcode, r.passcode)) return r.name;
+  }
+  return null;
+}
+
+const MAX_FAILED = 10;
+const WINDOW_MS = 15 * 60 * 1000;
+
+// Brute-force guard: too many failed passcodes from one IP in 15 minutes
+// locks that IP out until the window passes.
+export async function isLockedOut(env, ip) {
+  const since = Date.now() - WINDOW_MS;
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM auth_attempts WHERE ip = ? AND ts > ?"
+  ).bind(ip, since).first();
+  return row && row.n >= MAX_FAILED;
+}
+
+export async function recordFailedAttempt(env, ip) {
+  const now = Date.now();
+  await env.DB.prepare("INSERT INTO auth_attempts (ip, ts) VALUES (?, ?)")
+    .bind(ip, now).run();
+  // Occasional cleanup so the table stays tiny.
+  if (Math.random() < 0.05) {
+    await env.DB.prepare("DELETE FROM auth_attempts WHERE ts < ?")
+      .bind(now - WINDOW_MS).run();
+  }
+}
+
+// Authenticate a write request. Returns { rater } or { error: Response }.
+export async function requireRater(request, env) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  if (await isLockedOut(env, ip)) {
+    return { error: json({ error: "Too many wrong passcodes. Try again in 15 minutes." }, 429) };
+  }
+  const rater = raterForPasscode(env, request.headers.get("x-passcode"));
+  if (!rater) {
+    await recordFailedAttempt(env, ip);
+    return { error: json({ error: "That passcode isn't right." }, 401) };
+  }
+  return { rater };
+}
+
+const RATING_FIELDS = ["tortilla", "fillings", "salsa", "value"];
+
+// Validate an entry payload. Returns { entry } or { error: Response }.
+export function validateEntry(body) {
+  if (!body || typeof body !== "object") {
+    return { error: json({ error: "Missing entry data." }, 400) };
+  }
+  const place = String(body.place || "").trim().slice(0, 120);
+  if (!place) return { error: json({ error: "Add where it's from." }, 400) };
+
+  const entry = {
+    place,
+    item: String(body.item || "").trim().slice(0, 120),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(body.date || "")
+      ? body.date
+      : new Date().toISOString().slice(0, 10),
+    comments: String(body.comments || "").trim().slice(0, 1000),
+  };
+  // Monkey and Tree always rate together: every entry carries both
+  // sets of scores, sent as body.monkey / body.tree.
+  for (const person of ["monkey", "tree"]) {
+    for (const field of RATING_FIELDS) {
+      const v = Number(body[person]?.[field]);
+      if (!Number.isFinite(v) || v < 0 || v > 10) {
+        return { error: json({ error: `Rate the ${field} from 0 to 10 for both of you.` }, 400) };
+      }
+      entry[`${person}_${field}`] = Math.round(v * 2) / 2; // half-point steps
+    }
+  }
+  return { entry };
+}
+
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+
+// Decode a base64 photo (the browser compresses before sending).
+// Returns { bytes, contentType } or { error: Response }.
+export function decodePhoto(photo) {
+  if (!photo || typeof photo.data !== "string") return { bytes: null };
+  const contentType = photo.contentType || "image/jpeg";
+  if (!/^image\/(jpeg|png|webp)$/.test(contentType)) {
+    return { error: json({ error: "Photo needs to be a JPEG, PNG, or WebP." }, 400) };
+  }
+  let binary;
+  try {
+    binary = atob(photo.data);
+  } catch {
+    return { error: json({ error: "That photo didn't upload cleanly. Try again." }, 400) };
+  }
+  if (binary.length > MAX_PHOTO_BYTES) {
+    return { error: json({ error: "That photo is too big." }, 413) };
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return { bytes, contentType };
+}
+
+function personScores(row, person) {
+  const scores = {};
+  let total = 0;
+  for (const field of RATING_FIELDS) {
+    scores[field] = row[`${person}_${field}`];
+    total += scores[field];
+  }
+  scores.overall = Math.round((total / 4) * 10) / 10;
+  return scores;
+}
+
+export function rowToEntry(row) {
+  const monkey = personScores(row, "monkey");
+  const tree = personScores(row, "tree");
+  const overall = Math.round(((monkey.overall + tree.overall) / 2) * 10) / 10;
+  return {
+    id: row.id,
+    place: row.place,
+    item: row.item,
+    date: row.date,
+    monkey,
+    tree,
+    overall,
+    comments: row.comments,
+    photoUrl: row.photo_key ? `/api/photo/${row.photo_key}` : null,
+    createdAt: row.created_at,
+  };
+}
