@@ -41,6 +41,7 @@ export async function onRequestPut({ request, env, params }) {
   const row = {
     ...existing,
     place: entry.place, item: entry.item, date: entry.date,
+    lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(photoKeys),
   };
   for (const f of ["tortilla", "fillings", "salsa", "value"]) row[`${p}_${f}`] = entry[f];
@@ -50,13 +51,13 @@ export async function onRequestPut({ request, env, params }) {
     `UPDATE entries SET place = ?, item = ?, date = ?,
        monkey_tortilla = ?, monkey_fillings = ?, monkey_salsa = ?, monkey_value = ?, monkey_comments = ?,
        tree_tortilla = ?, tree_fillings = ?, tree_salsa = ?, tree_value = ?, tree_comments = ?,
-       photo_keys = ?
+       lat = ?, lng = ?, photo_keys = ?
      WHERE id = ?`
   ).bind(
     row.place, row.item, row.date,
     row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_comments,
     row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_comments,
-    row.photo_keys, params.id
+    row.lat, row.lng, row.photo_keys, params.id
   ).run();
 
   return json({ entry: rowToEntry(row) });
