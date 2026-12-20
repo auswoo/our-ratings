@@ -108,7 +108,7 @@ export function validateEntry(body) {
       ? body.keepPhotos.filter((u) => typeof u === "string").slice(0, 8)
       : null,
   };
-  for (const field of RATING_FIELDS) {
+  for (const field of [...RATING_FIELDS, "overall"]) {
     const v = Number(body.ratings?.[field]);
     if (!Number.isFinite(v) || v < 0 || v > 10) {
       return { error: json({ error: `Rate the ${field} from 0 to 10.` }, 400) };
@@ -154,7 +154,11 @@ function personScores(row, person) {
     scores[field] = row[`${person}_${field}`];
     total += scores[field];
   }
-  scores.overall = Math.round((total / 4) * 10) / 10;
+  // Overall is the rater's own score; older entries fall back to the
+  // category average until edited.
+  scores.overall = row[`${person}_overall`] != null
+    ? row[`${person}_overall`]
+    : Math.round((total / 4) * 10) / 10;
   scores.comments = row[`${person}_comments`] || "";
   return scores;
 }
