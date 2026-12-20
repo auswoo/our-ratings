@@ -91,6 +91,20 @@
   .character .c-cta { font-size: 13px; font-weight: 600; color: var(--accent); margin-top: 6px; }
   .people { display: none; }
   .tap-hint { text-align: center; font-size: 13px; color: var(--faint); margin: 14px 0 26px; }
+  .gallery { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory;
+    margin-bottom: 16px; scrollbar-width: none; }
+  .gallery::-webkit-scrollbar { display: none; }
+  .gallery img { flex: 0 0 100%; scroll-snap-align: start; }
+  .gallery.multi img { flex-basis: 86%; }
+  .waiting { color: var(--faint); font-size: 14px; padding-top: 6px; }
+  .person .p-comments { font-size: 14px; color: var(--muted); margin-top: 10px; }
+  .photo-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .photo-thumbs .pt { position: relative; width: 72px; height: 72px; }
+  .photo-thumbs .pt img { width: 72px; height: 72px; object-fit: cover; border-radius: 3px;
+    border: 1px solid var(--line); display: block; }
+  .photo-thumbs .pt button { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px;
+    border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font-size: 13px; line-height: 1; padding: 0; }
   .person-btn { background: none; border: none; border-bottom: 2px solid transparent;
     padding: 0 0 8px; display: flex; align-items: center; gap: 10px; text-align: left; }
   .person-btn img { width: 40px; height: 40px; }
@@ -247,10 +261,10 @@
 
     <div class="field">
       <label class="photo-picker" id="photo-picker">
-        <span id="photo-picker-text">Tap to add a photo</span>
-        <img id="photo-preview" alt="" hidden>
-        <input type="file" id="photo-input" accept="image/*">
+        <span id="photo-picker-text">Tap to add photos</span>
+        <input type="file" id="photo-input" accept="image/*" multiple>
       </label>
+      <div class="photo-thumbs" id="photo-thumbs"></div>
     </div>
 
     <div class="field">
@@ -267,10 +281,10 @@
     </div>
 
     <div id="rater-fields"></div>
-    <p class="form-overall">Combined <strong id="form-overall">5.0</strong></p>
+    <p class="form-overall">Your overall <strong id="form-overall">5.0</strong></p>
 
     <div class="field">
-      <label for="comments">Additional comments</label>
+      <label for="comments" id="comments-label">Your comments</label>
       <textarea id="comments" maxlength="1000" placeholder="Salsa carried it. Tortilla needed more time on the grill."></textarea>
     </div>
 
@@ -306,7 +320,9 @@ let sortMode = "overall"; // overall | monkey | tree | date
 let signedIn = false;
 let editingId = null;
 let openId = null; // entry whose panel is expanded
-let pendingPhoto = null; // { data: base64, contentType }
+let formPerson = null; // whose half the form is editing
+let keepPhotoUrls = []; // existing photos kept in the form
+let pendingPhotos = []; // newly added { data, contentType }
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -391,7 +407,8 @@ function bindCharacters() {
 
 async function startAdd(person) {
   addingAs = person;
-  if (localStorage.getItem("bb-passcode")) { openForm(); return; }
+  localStorage.setItem("bb-person", person);
+  if (localStorage.getItem("bb-passcode")) { openForm(null, person); return; }
   const name = person === "monkey" ? "Monkey" : "Tree";
   $("passcode-face").src = `faces/${person}-happy.png`;
   $("passcode-title").textContent = `${name}, is that you?`;
@@ -413,7 +430,7 @@ $("passcode-form").addEventListener("submit", async (event) => {
     if ($("passcode-remember").checked) localStorage.setItem("bb-passcode", passcode);
     signedIn = true;
     $("passcode-dialog").close();
-    openForm();
+    openForm(null, addingAs);
   } catch (err) {
     const el = $("passcode-error");
     el.textContent = err.message;
@@ -434,27 +451,44 @@ function render() {
   bindCharacters();
 
   $("controls").hidden = false;
-  const shown = [...entries].sort((a, b) => {
+  const pending = entries.filter((e) => !e.complete);
+  const done = entries.filter((e) => e.complete).sort((a, b) => {
     if (sortMode === "date") return b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
     const key = sortMode === "overall" ? (e) => e.overall : (e) => e[sortMode].overall;
     return key(b) - key(a) || b.date.localeCompare(a.date);
   });
-  if (!shown.some((e) => e.id === openId)) openId = shown[0].id;
+  const shown = [...pending, ...done];
+  if (!shown.some((e) => e.id === openId)) openId = shown[0]?.id ?? null;
+  let rank = 0;
   $("main").innerHTML =
-    `<section class="board">${shown.map(entryHtml).join("")}</section>`;
+    `<section class="board">${shown.map((e) => entryHtml(e, e.complete ? rank++ : null)).join("")}</section>`;
   document.querySelectorAll("[data-row]").forEach((row) =>
     row.addEventListener("click", () => {
       openId = openId === row.dataset.row ? null : row.dataset.row;
       render();
     }));
   document.querySelectorAll("[data-edit]").forEach((b) =>
-    b.addEventListener("click", () => openForm(entries.find((e) => e.id === b.dataset.edit))));
+    b.addEventListener("click", () =>
+      openForm(entries.find((e) => e.id === b.dataset.edit), b.dataset.person)));
   document.querySelectorAll("[data-delete]").forEach((b) =>
     b.addEventListener("click", () => deleteEntry(entries.find((e) => e.id === b.dataset.delete))));
 }
 
 function personHtml(entry, person, name) {
   const scores = entry[person];
+  if (!scores) {
+    return `
+  <div class="person ${person}">
+    <div class="who">
+      <img src="faces/${person}-meh.png" alt="">
+      <div>
+        <div class="p-name">${name}</div>
+        <div class="p-score">–</div>
+      </div>
+    </div>
+    <p class="waiting">Waiting on ${name}…</p>
+  </div>`;
+  }
   const rows = RATING_FIELDS.map(([key, label]) => `
     <div class="b-row">
       <span class="b-name">${label}</span>
@@ -471,43 +505,52 @@ function personHtml(entry, person, name) {
       </div>
     </div>
     <div class="breakdown">${rows}</div>
+    ${scores.comments ? `<p class="p-comments">${esc(scores.comments)}</p>` : ""}
   </div>`;
 }
 
-function entryHtml(e, i) {
+function entryHtml(e, rankIndex) {
   const date = new Date(e.date + "T12:00:00").toLocaleDateString(undefined, {
     month: "short", day: "numeric", year: "numeric",
   });
   const focus = sortMode === "monkey" || sortMode === "tree" ? sortMode : "";
+  const subFaces = PEOPLE.filter(([p]) => e[p])
+    .map(([p]) => `<span>${face(p, e[p].overall)} ${fmt(e[p].overall)}</span>`).join("");
+  const waitingName = e.waitingOn === "monkey" ? "Monkey" : "Tree";
   const actions = signedIn ? `
     <div class="own-actions">
-      <button class="text-btn" data-edit="${e.id}">Edit</button>
+      ${PEOPLE.map(([p, name]) => e[p]
+        ? `<button class="text-btn" data-edit="${e.id}" data-person="${p}">Edit ${name}'s half</button>`
+        : `<button class="text-btn" data-edit="${e.id}" data-person="${p}">Add ${name}'s scores</button>`).join("")}
       <button class="text-btn danger" data-delete="${e.id}">Delete</button>
     </div>` : "";
+  const gallery = e.photoUrls?.length ? `
+      <div class="gallery${e.photoUrls.length > 1 ? " multi" : ""}">
+        ${e.photoUrls.map((u) => `<img class="photo" src="${esc(u)}" alt="Breakfast burrito from ${esc(e.place)}" loading="lazy">`).join("")}
+      </div>` : "";
   return `
   <article class="entry${e.id === openId ? " open" : ""}" data-focus="${focus}">
     <button class="row" data-row="${e.id}" aria-expanded="${e.id === openId}">
-      <span class="rank">${i + 1}</span>
-      ${e.photoUrl
-        ? `<img class="thumb" src="${esc(e.photoUrl)}" alt="">`
+      <span class="rank">${rankIndex === null ? "–" : rankIndex + 1}</span>
+      ${e.photoUrls?.length
+        ? `<img class="thumb" src="${esc(e.photoUrls[0])}" alt="">`
         : `<span class="thumb-fallback" aria-hidden="true">🌯</span>`}
       <span class="namecol">
         <span class="name">${esc(e.place)}</span>
         <span class="rowsub">
           <span>${esc([e.item, date].filter(Boolean).join(" · "))}</span>
-          <span>${face("monkey", e.monkey.overall)} ${fmt(e.monkey.overall)}</span>
-          <span>${face("tree", e.tree.overall)} ${fmt(e.tree.overall)}</span>
+          ${subFaces}
+          ${e.complete ? "" : `<span>Waiting on ${waitingName}</span>`}
         </span>
       </span>
-      <span class="val${i === 0 && sortMode !== "date" ? " leader" : ""}">${fmt(e.overall)}</span>
+      <span class="val${rankIndex === 0 && sortMode !== "date" ? " leader" : ""}">${e.complete ? fmt(e.overall) : "–"}</span>
       <span class="chev">›</span>
     </button>
     <div class="panel">
-      ${e.photoUrl ? `<img class="photo" src="${esc(e.photoUrl)}" alt="Breakfast burrito from ${esc(e.place)}" loading="lazy">` : ""}
+      ${gallery}
       <div class="persons">
         ${PEOPLE.map(([person, name]) => personHtml(e, person, name)).join("")}
       </div>
-      ${e.comments ? `<p class="comments">${esc(e.comments)}</p>` : ""}
       ${actions}
     </div>
   </article>`;
@@ -518,6 +561,7 @@ const raterFields = $("rater-fields");
 for (const [person, name] of PEOPLE) {
   const fs = document.createElement("fieldset");
   fs.className = "rater";
+  fs.id = `fs-${person}`;
   fs.innerHTML = `<legend><img src="faces/${person}-happy.png" alt="">${name}'s ratings</legend>` +
     RATING_FIELDS.map(([key, label]) => `
     <div class="slider-row">
@@ -540,36 +584,34 @@ function updateFormOverall() {
       $(`rating-${person}-${key}-out`).textContent = fmt(Number($(`rating-${person}-${key}`).value));
     }
   }
-  $("form-overall").textContent =
-    fmt((personFormOverall("monkey") + personFormOverall("tree")) / 2);
+  $("form-overall").textContent = fmt(personFormOverall(formPerson || "monkey"));
 }
 
-function openForm(entry = null) {
+function openForm(entry = null, person = null) {
   editingId = entry ? entry.id : null;
-  pendingPhoto = null;
-  $("form-title").textContent = entry ? "Edit rating" : "Add a burrito";
+  formPerson = person || localStorage.getItem("bb-person") || "monkey";
+  const name = formPerson === "monkey" ? "Monkey" : "Tree";
+  const half = entry?.[formPerson];
+  $("form-title").textContent = !entry
+    ? `${name}'s rating`
+    : half ? `Edit ${name}'s half` : `Add ${name}'s scores`;
   $("form-error").style.display = "none";
   $("place").value = entry?.place || "";
   $("item").value = entry?.item || "";
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
-  $("comments").value = entry?.comments || "";
-  for (const [person] of PEOPLE) {
+  $("comments").value = half?.comments || "";
+  $("comments-label").textContent = `${name}'s comments`;
+  for (const [p] of PEOPLE) {
+    $(`fs-${p}`).style.display = p === formPerson ? "" : "none";
     for (const [key] of RATING_FIELDS) {
-      $(`rating-${person}-${key}`).value = entry?.[person]?.[key] ?? 5;
+      $(`rating-${p}-${key}`).value = entry?.[p]?.[key] ?? 5;
     }
   }
   updateFormOverall();
 
-  const preview = $("photo-preview");
-  if (entry?.photoUrl) {
-    preview.src = entry.photoUrl;
-    preview.hidden = false;
-    $("photo-picker-text").textContent = "Tap to replace the photo";
-  } else {
-    preview.hidden = true;
-    preview.removeAttribute("src");
-    $("photo-picker-text").textContent = "Tap to add a photo";
-  }
+  keepPhotoUrls = [...(entry?.photoUrls || [])];
+  pendingPhotos = [];
+  renderPhotoThumbs();
   $("photo-input").value = "";
 
   const saved = localStorage.getItem("bb-passcode");
@@ -578,21 +620,45 @@ function openForm(entry = null) {
   $("entry-dialog").showModal();
 }
 
+function renderPhotoThumbs() {
+  const box = $("photo-thumbs");
+  const kept = keepPhotoUrls.map((u, i) => `
+    <span class="pt"><img src="${esc(u)}" alt="">
+      <button type="button" data-remove-kept="${i}" aria-label="Remove photo">×</button></span>`);
+  const fresh = pendingPhotos.map((p, i) => `
+    <span class="pt"><img src="data:${p.contentType};base64,${p.data}" alt="">
+      <button type="button" data-remove-fresh="${i}" aria-label="Remove photo">×</button></span>`);
+  box.innerHTML = [...kept, ...fresh].join("");
+  box.querySelectorAll("[data-remove-kept]").forEach((b) =>
+    b.addEventListener("click", () => {
+      keepPhotoUrls.splice(Number(b.dataset.removeKept), 1);
+      renderPhotoThumbs();
+    }));
+  box.querySelectorAll("[data-remove-fresh]").forEach((b) =>
+    b.addEventListener("click", () => {
+      pendingPhotos.splice(Number(b.dataset.removeFresh), 1);
+      renderPhotoThumbs();
+    }));
+  const n = keepPhotoUrls.length + pendingPhotos.length;
+  $("photo-picker-text").textContent =
+    n === 0 ? "Tap to add photos" : n >= 8 ? "8 photos max" : "Tap to add more photos";
+}
+
 $("cancel-btn").addEventListener("click", () => $("entry-dialog").close());
 
-// Compress the photo in the browser so uploads stay small and fast.
+// Compress photos in the browser so uploads stay small and fast.
 $("photo-input").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
-  try {
-    pendingPhoto = await compressPhoto(file);
-    const preview = $("photo-preview");
-    preview.src = `data:${pendingPhoto.contentType};base64,${pendingPhoto.data}`;
-    preview.hidden = false;
-    $("photo-picker-text").textContent = "Tap to change the photo";
-  } catch {
-    showError("Couldn't read that photo. Try a different one.");
+  const files = [...event.target.files];
+  for (const file of files) {
+    if (keepPhotoUrls.length + pendingPhotos.length >= 8) break;
+    try {
+      pendingPhotos.push(await compressPhoto(file));
+    } catch {
+      showError("Couldn't read one of those photos. Try a different one.");
+    }
   }
+  renderPhotoThumbs();
+  event.target.value = "";
 });
 
 async function compressPhoto(file) {
@@ -639,18 +705,17 @@ $("entry-form").addEventListener("submit", async (event) => {
     const passcode = localStorage.getItem("bb-passcode") || $("passcode").value.trim();
     if (!passcode) throw new Error("Enter your passcode.");
     const payload = {
+      person: formPerson,
       place: $("place").value,
       item: $("item").value,
       date: $("date").value,
       comments: $("comments").value,
-      photo: pendingPhoto,
-      monkey: {},
-      tree: {},
+      ratings: {},
+      photos: pendingPhotos,
+      keepPhotos: keepPhotoUrls,
     };
-    for (const [person] of PEOPLE) {
-      for (const [key] of RATING_FIELDS) {
-        payload[person][key] = Number($(`rating-${person}-${key}`).value);
-      }
+    for (const [key] of RATING_FIELDS) {
+      payload.ratings[key] = Number($(`rating-${formPerson}-${key}`).value);
     }
 
     const res = await fetch(editingId ? `/api/entries/${editingId}` : "/api/entries", {
