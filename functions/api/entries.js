@@ -1,4 +1,4 @@
-import { json, requireRater, validateEntry, decodePhoto, rowToEntry } from "../_lib.js";
+import { json, requireRater, validateEntry, decodePhoto, rowToEntry, MAX_PHOTOS } from "../_lib.js";
 
 // GET /api/entries — public list, newest first.
 export async function onRequestGet({ env }) {
@@ -11,7 +11,22 @@ export async function onRequestGet({ env }) {
   });
 }
 
-// POST /api/entries — add an entry. Requires a rater passcode.
+export async function storePhotos(env, id, photos) {
+  const keys = [];
+  for (const [i, p] of (photos || []).slice(0, MAX_PHOTOS).entries()) {
+    const photo = decodePhoto(p);
+    if (photo.error) return photo;
+    if (!photo.bytes) continue;
+    const key = `${id}-${Date.now()}-${i}.jpg`;
+    await env.PHOTOS.put(key, photo.bytes, {
+      metadata: { contentType: photo.contentType },
+    });
+    keys.push(key);
+  }
+  return { keys };
+}
+
+// POST /api/entries — start an entry with your half. Requires passcode.
 export async function onRequestPost({ request, env }) {
   const auth = await requireRater(request, env);
   if (auth.error) return auth.error;
@@ -25,36 +40,36 @@ export async function onRequestPost({ request, env }) {
   const { entry, error } = validateEntry(body);
   if (error) return error;
 
-  const photo = decodePhoto(body.photo);
-  if (photo.error) return photo.error;
-
   const id = crypto.randomUUID();
-  let photoKey = null;
-  if (photo.bytes) {
-    photoKey = `${id}.jpg`;
-    await env.PHOTOS.put(photoKey, photo.bytes, {
-      metadata: { contentType: photo.contentType },
-    });
-  }
+  const stored = await storePhotos(env, id, body.photos);
+  if (stored.error) return stored.error;
 
+  const p = entry.person;
   const now = Date.now();
+  const row = {
+    id, place: entry.place, item: entry.item, date: entry.date,
+    monkey_tortilla: null, monkey_fillings: null, monkey_salsa: null,
+    monkey_value: null, monkey_comments: "",
+    tree_tortilla: null, tree_fillings: null, tree_salsa: null,
+    tree_value: null, tree_comments: "",
+    photo_keys: JSON.stringify(stored.keys), created_at: now,
+  };
+  for (const f of ["tortilla", "fillings", "salsa", "value"]) row[`${p}_${f}`] = entry[f];
+  row[`${p}_comments`] = entry.comments;
+
   await env.DB.prepare(
     `INSERT INTO entries
        (id, place, item, date,
-        monkey_tortilla, monkey_fillings, monkey_salsa, monkey_value,
-        tree_tortilla, tree_fillings, tree_salsa, tree_value,
-        comments, photo_key, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        monkey_tortilla, monkey_fillings, monkey_salsa, monkey_value, monkey_comments,
+        tree_tortilla, tree_fillings, tree_salsa, tree_value, tree_comments,
+        photo_keys, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
-    id, entry.place, entry.item, entry.date,
-    entry.monkey_tortilla, entry.monkey_fillings, entry.monkey_salsa, entry.monkey_value,
-    entry.tree_tortilla, entry.tree_fillings, entry.tree_salsa, entry.tree_value,
-    entry.comments, photoKey, now
+    row.id, row.place, row.item, row.date,
+    row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_comments,
+    row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_comments,
+    row.photo_keys, row.created_at
   ).run();
 
-  return json({
-    entry: rowToEntry({
-      id, ...entry, photo_key: photoKey, created_at: now,
-    }),
-  }, 201);
+  return json({ entry: rowToEntry(row) }, 201);
 }
