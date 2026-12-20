@@ -356,6 +356,12 @@
     dialog[open], #entry-dialog[open], dialog::backdrop, .entry.open .panel { animation: none; }
     body, dialog, .entry, .character, .seam-heart, .bar i, .scorebar i { transition: none; }
   }
+
+  .sort-row { display: flex; gap: 18px; justify-content: flex-end; padding: 14px 2px 2px; }
+  .sort-btn { background: none; border: none; padding: 4px 0; font-size: 13px; font-weight: 600;
+    color: var(--faint); cursor: pointer; border-bottom: 2px solid transparent; }
+  .sort-btn.on { color: var(--ink); border-bottom-color: var(--leaf); }
+  .sort-btn:active { opacity: .55; }
 </style>
 </head>
 <body>
@@ -454,7 +460,7 @@ const PEOPLE = [
 ];
 
 let entries = [];
-let sortMode = "overall"; // overall | monkey | tree | date
+let sortMode = localStorage.getItem("bb-sort") || "date"; // date | rating | az
 let signedIn = false;
 let editingId = null;
 let openId = null; // entry whose panel is expanded
@@ -668,17 +674,27 @@ function render() {
   $("characters").innerHTML = charactersHtml();
   bindCharacters();
 
-  const pending = entries.filter((e) => !e.complete);
-  const done = entries.filter((e) => e.complete).sort((a, b) => {
-    if (sortMode === "date") return b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
-    const key = sortMode === "overall" ? (e) => e.overall : (e) => e[sortMode].overall;
-    return key(b) - key(a) || b.date.localeCompare(a.date);
+  const shown = [...entries].sort((a, b) => {
+    if (sortMode === "az") return a.place.localeCompare(b.place) || b.date.localeCompare(a.date);
+    if (sortMode === "rating") {
+      if (a.complete !== b.complete) return a.complete ? -1 : 1;
+      if (a.complete) return b.overall - a.overall || b.date.localeCompare(a.date);
+    }
+    return b.date.localeCompare(a.date) || b.createdAt - a.createdAt;
   });
-  const shown = [...pending, ...done];
   if (!shown.some((e) => e.id === openId)) openId = null;
   let rank = 0;
+  const sortBtn = (mode, label) =>
+    `<button class="sort-btn${sortMode === mode ? " on" : ""}" data-sort="${mode}" aria-pressed="${sortMode === mode}">${label}</button>`;
   $("main").innerHTML =
-    `<section class="board">${shown.map((e) => entryHtml(e, e.complete ? rank++ : null)).join("")}</section>`;
+    `<div class="sort-row">${sortBtn("date", "Date")}${sortBtn("rating", "Rating")}${sortBtn("az", "A–Z")}</div>
+     <section class="board">${shown.map((e) => entryHtml(e, sortMode === "rating" && e.complete ? rank++ : null)).join("")}</section>`;
+  document.querySelectorAll("[data-sort]").forEach((b) =>
+    b.addEventListener("click", () => {
+      sortMode = b.dataset.sort;
+      localStorage.setItem("bb-sort", sortMode);
+      render();
+    }));
   document.querySelectorAll("[data-row]").forEach((row) =>
     row.addEventListener("click", () => {
       openId = openId === row.dataset.row ? null : row.dataset.row;
@@ -733,7 +749,7 @@ function entryHtml(e, rankIndex) {
   const date = new Date(e.date + "T12:00:00").toLocaleDateString(undefined, {
     month: "short", day: "numeric", year: "numeric",
   });
-  const focus = sortMode === "monkey" || sortMode === "tree" ? sortMode : "";
+  const focus = "";
   const subFaces = PEOPLE.filter(([p]) => e[p])
     .map(([p]) => `<span>${face(p, e[p].overall)} ${fmt(e[p].overall)}</span>`).join("");
   const waitingName = e.waitingOn === "monkey" ? "Monkey" : "Tree";
@@ -751,7 +767,7 @@ function entryHtml(e, rankIndex) {
   return `
   <article class="entry${e.id === openId ? " open" : ""}" data-focus="${focus}">
     <button class="row" data-row="${e.id}" aria-expanded="${e.id === openId}">
-      <span class="rank">${rankIndex === null ? "–" : rankIndex + 1}</span>
+      <span class="rank">${rankIndex === null ? "" : rankIndex + 1}</span>
       ${e.photoUrls?.length
         ? `<img class="thumb" src="${esc(e.photoUrls[0])}" alt="">`
         : `<span class="thumb-fallback" aria-hidden="true">🌯</span>`}
@@ -763,7 +779,7 @@ function entryHtml(e, rankIndex) {
           ${e.complete ? "" : `<span>Waiting on ${waitingName}</span>`}
         </span>
       </span>
-      <span class="val${rankIndex === 0 && sortMode !== "date" ? " leader" : ""}">${e.complete ? fmt(e.overall) : "–"}</span>
+      <span class="val${rankIndex === 0 && sortMode === "rating" ? " leader" : ""}">${e.complete ? fmt(e.overall) : "–"}</span>
       <span class="chev">›</span>
     </button>
     <div class="panel">
