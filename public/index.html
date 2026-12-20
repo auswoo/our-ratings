@@ -364,6 +364,60 @@
   .sort-btn:active { opacity: .55; }
   .sort-rev { font-size: 15px; margin-left: 2px; }
   .sort-rev.on { border-bottom-color: transparent; }
+
+  /* ---- bottom nav + records ---- */
+  body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    display: flex; background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom); }
+  .nav-btn { flex: 1; background: none; border: none; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 9px 0 7px; font-size: 11px; font-weight: 600; color: var(--faint);
+    transition: color .2s ease; }
+  .nav-btn svg { width: 22px; height: 22px; }
+  .nav-btn.on { color: var(--ink); }
+  .nav-btn:active { opacity: .55; }
+  #records { padding-top: 6px; }
+  .rec-map { height: 320px; border-radius: 14px; overflow: hidden;
+    border: 1px solid var(--line); margin: 14px 0 6px; z-index: 0; }
+  .rec-note { color: var(--muted); font-size: 13px; margin: 6px 2px 0; }
+  .rec-h { font-size: 13px; font-weight: 700; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--faint); margin: 30px 0 6px; }
+  .rec-big { display: flex; gap: 12px; margin-top: 18px; }
+  .rec-big div { flex: 1; }
+  .rec-big strong { display: block; font-size: 34px; line-height: 1.05; }
+  .rec-big span { color: var(--muted); font-size: 12.5px; }
+  .rec-row { display: flex; justify-content: space-between; align-items: baseline;
+    gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .rec-row .k { color: var(--muted); font-size: 14px; }
+  .rec-row .v { font-weight: 650; text-align: right; }
+  .rec-row .v small { display: block; color: var(--faint); font-weight: 500; font-size: 12px; }
+  .cat-row { display: grid; grid-template-columns: 74px 1fr 34px; align-items: center;
+    gap: 10px; padding: 5px 0; font-size: 13.5px; }
+  .cat-bars { display: grid; gap: 3px; }
+  .cat-bars i { display: block; height: 7px; border-radius: 3px; background: var(--track);
+    position: relative; overflow: hidden; }
+  .cat-bars i b { position: absolute; inset: 0 auto 0 0; border-radius: 3px;
+    transition: width .5s cubic-bezier(.2,.8,.3,1); }
+  .pin-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font: 700 11.5px var(--sans); color: #fff; border: 2px solid #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+  .leaflet-popup-content { font-family: var(--sans); font-size: 13.5px; }
+  .loc-row { display: flex; gap: 10px; align-items: center; }
+  .loc-row input { flex: 1; }
+  .loc-find { background: none; border: 1px solid var(--line-dark); color: var(--ink);
+    border-radius: 999px; padding: 8px 16px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .loc-find:active { opacity: .55; }
+  .loc-results { display: grid; }
+  .loc-results button { background: none; border: none; border-bottom: 1px solid var(--line);
+    text-align: left; padding: 11px 2px; color: var(--ink); cursor: pointer; font-size: 14px; }
+  .loc-results button small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  #loc-map { height: 190px; border-radius: 12px; overflow: hidden; margin-top: 10px;
+    border: 1px solid var(--line); display: none; z-index: 0; }
+  .loc-clear { background: none; border: none; color: var(--muted); padding: 8px 0;
+    font-size: 13px; cursor: pointer; display: none; }
 </style>
 </head>
 <body>
@@ -380,6 +434,18 @@
   <p class="tap-hint">Tap a side to add a rating</p>
 
   <main id="main"><p class="status">Loading…</p></main>
+  <section id="records" style="display:none"></section>
+<nav class="bottom-nav" aria-label="Tabs">
+  <button class="nav-btn on" id="nav-ratings" aria-pressed="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
+    Ratings
+  </button>
+  <button class="nav-btn" id="nav-records" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/></svg>
+    Records
+  </button>
+</nav>
+
 </div>
 
 <dialog id="passcode-dialog">
@@ -422,6 +488,17 @@
       <div class="field">
         <input type="date" id="date" required aria-label="Date">
       </div>
+    </div>
+
+
+    <div class="field" id="loc-field">
+      <div class="loc-row">
+        <input type="text" id="loc-q" placeholder="Location (for the map)" aria-label="Location search" autocomplete="off">
+        <button type="button" class="loc-find" id="loc-find">Find</button>
+      </div>
+      <div class="loc-results" id="loc-results"></div>
+      <div id="loc-map"></div>
+      <button type="button" class="loc-clear" id="loc-clear">Remove pin</button>
     </div>
 
     <div class="photo-row">
@@ -883,6 +960,11 @@ function openForm(entry = null, person = null) {
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
   dateEdited = Boolean(entry);
   $("comments").value = half?.comments || "";
+  formLat = entry?.lat ?? null;
+  formLng = entry?.lng ?? null;
+  $("loc-q").value = "";
+  $("loc-results").innerHTML = "";
+  showLocMap();
   $("comments").placeholder = `${name}'s comments`;
   for (const [p] of PEOPLE) {
     $(`fs-${p}`).style.display = p === formPerson ? "" : "none";
@@ -1050,6 +1132,7 @@ $("entry-form").addEventListener("submit", async (event) => {
       item: $("item").value,
       date: $("date").value,
       comments: $("comments").value,
+      lat: formLat, lng: formLng,
       ratings: {},
       photos: pendingPhotos,
       keepPhotos: keepPhotoUrls,
@@ -1098,6 +1181,198 @@ async function deleteEntry(entry) {
 
 load();
 identifyMe();
+
+/* ---- tabs, records, map ---- */
+let tab = "ratings";
+const fmtDate = (d) => new Date(d + "T12:00:00").toLocaleDateString(undefined,
+  { month: "short", day: "numeric", year: "numeric" });
+let leafletReady = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (leafletReady) return leafletReady;
+  leafletReady = new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "/leaflet/leaflet.css";
+    document.head.appendChild(css);
+    const js = document.createElement("script");
+    js.src = "/leaflet/leaflet.js";
+    js.onload = resolve;
+    js.onerror = reject;
+    document.head.appendChild(js);
+  });
+  return leafletReady;
+}
+function tileLayer() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  return L.tileLayer(
+    `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`,
+    { attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 19 });
+}
+function setTab(next) {
+  tab = next;
+  $("nav-ratings").classList.toggle("on", tab === "ratings");
+  $("nav-records").classList.toggle("on", tab === "records");
+  $("nav-ratings").setAttribute("aria-pressed", tab === "ratings");
+  $("nav-records").setAttribute("aria-pressed", tab === "records");
+  $("main").style.display = tab === "ratings" ? "" : "none";
+  $("records").style.display = tab === "records" ? "" : "none";
+  $("characters").style.display = tab === "ratings" ? "" : "none";
+  document.querySelector(".tap-hint").style.display = tab === "ratings" ? "" : "none";
+  window.scrollTo(0, 0);
+  if (tab === "records") renderRecords();
+}
+$("nav-ratings").addEventListener("click", () => setTab("ratings"));
+$("nav-records").addEventListener("click", () => setTab("records"));
+
+const avg = (xs) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+function renderRecords() {
+  const el = $("records");
+  if (!entries.length) {
+    el.innerHTML = '<p class="empty">Nothing rated yet — records will show up here.</p>';
+    return;
+  }
+  const done = entries.filter((e) => e.complete);
+  const halves = (p) => entries.filter((e) => e[p]).map((e) => e[p]);
+  const mAvg = avg(halves("monkey").map((h) => h.overall));
+  const tAvg = avg(halves("tree").map((h) => h.overall));
+  const combined = avg(done.map((e) => e.overall));
+  const best = done.length ? [...done].sort((a, b) => b.overall - a.overall)[0] : null;
+  const worst = done.length ? [...done].sort((a, b) => a.overall - b.overall)[0] : null;
+  const disagree = done.length
+    ? [...done].sort((a, b) =>
+        Math.abs(b.monkey.overall - b.tree.overall) -
+        Math.abs(a.monkey.overall - a.tree.overall))[0] : null;
+  const tens = (p) => halves(p).reduce((n, h) =>
+    n + RATING_FIELDS.filter(([f]) => h[f] === 10).length, 0);
+  const catAvg = (p, f) => avg(halves(p).map((h) => h[f]));
+  const pinned = entries.filter((e) => e.lat != null && e.lng != null);
+  const row = (k, v, sub) =>
+    `<div class="rec-row"><span class="k">${k}</span><span class="v">${v}${sub ? `<small>${sub}</small>` : ""}</span></div>`;
+  el.innerHTML = `
+    <div class="rec-big">
+      <div><strong>${entries.length}</strong><span>places tried</span></div>
+      <div><strong>${combined == null ? "–" : fmt(combined)}</strong><span>average combined</span></div>
+      <div><strong>${done.length}</strong><span>both halves in</span></div>
+    </div>
+    <div class="rec-map" id="rec-map"></div>
+    ${pinned.length ? "" : '<p class="rec-note">No pins yet — add a location when you rate and places will land here.</p>'}
+    <h3 class="rec-h">Head to head</h3>
+    ${row("Monkey average", mAvg == null ? "–" : fmt(mAvg), `${halves("monkey").length} rated`)}
+    ${row("Tree average", tAvg == null ? "–" : fmt(tAvg), `${halves("tree").length} rated`)}
+    ${row("Tens given", `${tens("monkey")} – ${tens("tree")}`, "Monkey – Tree")}
+    ${disagree ? row("Biggest disagreement", esc(disagree.place),
+      `Monkey ${fmt(disagree.monkey.overall)} · Tree ${fmt(disagree.tree.overall)}`) : ""}
+    <h3 class="rec-h">Category averages</h3>
+    ${RATING_FIELDS.map(([f, label]) => {
+      const m = catAvg("monkey", f), t = catAvg("tree", f);
+      return `<div class="cat-row"><span>${label}</span>
+        <span class="cat-bars">
+          <i><b style="width:${(m || 0) * 10}%;background:#c98a55"></b></i>
+          <i><b style="width:${(t || 0) * 10}%;background:#4fb36b"></b></i>
+        </span>
+        <span>${m == null ? "–" : fmt(m)}<br>${t == null ? "–" : fmt(t)}</span></div>`;
+    }).join("")}
+    <p class="rec-note">Top bar Monkey, bottom bar Tree.</p>
+    <h3 class="rec-h">Records</h3>
+    ${best ? row("Best burrito", esc(best.place), `${fmt(best.overall)} combined`) : ""}
+    ${worst && worst !== best ? row("Roughest outing", esc(worst.place), `${fmt(worst.overall)} combined`) : ""}
+    ${row("First rated", esc([...entries].sort((a, b) => a.date.localeCompare(b.date))[0].place),
+      fmtDate([...entries].sort((a, b) => a.date.localeCompare(b.date))[0].date))}
+    ${row("Latest", esc([...entries].sort((a, b) => b.date.localeCompare(a.date))[0].place),
+      fmtDate([...entries].sort((a, b) => b.date.localeCompare(a.date))[0].date))}
+  `;
+  loadLeaflet().then(() => {
+    const map = L.map("rec-map", { scrollWheelZoom: false });
+    tileLayer().addTo(map);
+    if (!pinned.length) { map.setView([33.9, -117.8], 10); return; }
+    const bounds = [];
+    for (const e of pinned) {
+      const score = e.complete ? fmt(e.overall)
+        : fmt((e.monkey || e.tree).overall);
+      const color = e.complete
+        ? (e.monkey.overall >= e.tree.overall ? "#c98a55" : "#4fb36b")
+        : "#8e8e88";
+      L.marker([e.lat, e.lng], { icon: L.divIcon({
+        className: "", iconSize: [30, 30], iconAnchor: [15, 15],
+        html: `<div class="pin-dot" style="background:${color}">${score}</div>` }) })
+        .addTo(map)
+        .bindPopup(`<strong>${esc(e.place)}</strong><br>${e.complete
+          ? `${fmt(e.overall)} combined`
+          : `Waiting on ${e.waitingOn === "monkey" ? "Monkey" : "Tree"}`}<br>${fmtDate(e.date)}`);
+      bounds.push([e.lat, e.lng]);
+    }
+    if (bounds.length === 1) map.setView(bounds[0], 14);
+    else map.fitBounds(bounds, { padding: [36, 36] });
+  }).catch(() => {
+    const m = $("rec-map");
+    if (m) m.innerHTML = '<p class="rec-note" style="padding:14px">Map could not load.</p>';
+  });
+}
+
+/* ---- location picker in the rating form ---- */
+let formLat = null, formLng = null, locMap = null, locMarker = null;
+function showLocMap() {
+  const box = $("loc-map");
+  box.style.display = formLat == null ? "none" : "block";
+  $("loc-clear").style.display = formLat == null ? "none" : "block";
+  if (formLat == null) return;
+  loadLeaflet().then(() => {
+    if (!locMap) {
+      locMap = L.map("loc-map", { scrollWheelZoom: false });
+      tileLayer().addTo(locMap);
+      locMarker = L.marker([formLat, formLng], { draggable: true }).addTo(locMap);
+      locMarker.on("dragend", () => {
+        const p = locMarker.getLatLng();
+        formLat = p.lat; formLng = p.lng;
+      });
+      locMap.on("click", (ev) => {
+        formLat = ev.latlng.lat; formLng = ev.latlng.lng;
+        locMarker.setLatLng(ev.latlng);
+      });
+    } else {
+      locMarker.setLatLng([formLat, formLng]);
+    }
+    locMap.setView([formLat, formLng], 15);
+    setTimeout(() => locMap.invalidateSize(), 60);
+  });
+}
+$("loc-clear").addEventListener("click", () => {
+  formLat = formLng = null;
+  showLocMap();
+});
+$("loc-find").addEventListener("click", async () => {
+  const q = $("loc-q").value.trim() || $("place").value.trim();
+  if (!q) return;
+  $("loc-q").value = q;
+  const box = $("loc-results");
+  box.innerHTML = '<p class="rec-note">Searching…</p>';
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`);
+    const results = await res.json();
+    if (!results.length) {
+      box.innerHTML = '<p class="rec-note">No matches — try adding the city.</p>';
+      return;
+    }
+    box.innerHTML = "";
+    for (const r of results) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const parts = r.display_name.split(",");
+      btn.innerHTML = `${esc(parts[0])}<small>${esc(parts.slice(1, 4).join(",").trim())}</small>`;
+      btn.addEventListener("click", () => {
+        formLat = Number(r.lat); formLng = Number(r.lon);
+        box.innerHTML = "";
+        showLocMap();
+      });
+      box.appendChild(btn);
+    }
+  } catch {
+    box.innerHTML = '<p class="rec-note">Search failed — check connection and retry.</p>';
+  }
+});
 </script>
+
 </body>
 </html>
