@@ -1357,40 +1357,39 @@ $("loc-find").addEventListener("click", async () => {
       box.appendChild(btn);
     }
   };
+  // Photon first (better place ranking), Nominatim as fallback.
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`);
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en`);
+    if (!res.ok) throw new Error("photon " + res.status);
+    const data = await res.json();
+    const feats = (data.features || []).filter((f) => f.geometry?.coordinates);
+    if (!feats.length) throw new Error("empty");
+    showResults(feats.map((f) => ({
+      name: f.properties.name || q,
+      detail: [[f.properties.housenumber, f.properties.street].filter(Boolean).join(" "),
+               f.properties.city, f.properties.state].filter(Boolean).join(", "),
+      lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+    })));
+    return;
+  } catch { /* fall through */ }
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`);
     if (!res.ok) throw new Error("nominatim " + res.status);
     const data = await res.json();
-    if (data.length) {
-      showResults(data.map((r) => {
-        const parts = r.display_name.split(",");
-        return { name: parts[0], detail: parts.slice(1, 4).join(",").trim(),
-                 lat: Number(r.lat), lng: Number(r.lon) };
-      }));
+    if (!data.length) {
+      box.innerHTML = '<p class="rec-note">No matches — try adding the city, or search the street and drag the pin.</p>';
       return;
     }
-    throw new Error("empty");
+    showResults(data.map((r) => {
+      const parts = r.display_name.split(",");
+      return { name: r.name || parts[0],
+               detail: parts.slice(1, 5).join(",").trim(),
+               lat: Number(r.lat), lng: Number(r.lon) };
+    }));
   } catch {
-    // Fallback geocoder (Photon, also OpenStreetMap data).
-    try {
-      const res = await fetch(
-        `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`);
-      const data = await res.json();
-      const feats = (data.features || []).filter((f) => f.geometry?.coordinates);
-      if (!feats.length) {
-        box.innerHTML = '<p class="rec-note">No matches — try adding the city, or search the street and drag the pin.</p>';
-        return;
-      }
-      showResults(feats.map((f) => ({
-        name: f.properties.name || q,
-        detail: [f.properties.street, f.properties.city, f.properties.state]
-          .filter(Boolean).join(", "),
-        lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
-      })));
-    } catch {
-      box.innerHTML = '<p class="rec-note">Search failed — check connection and retry.</p>';
-    }
+    box.innerHTML = '<p class="rec-note">Search failed — check connection and retry.</p>';
   }
 });
 </script>
