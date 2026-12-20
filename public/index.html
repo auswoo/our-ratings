@@ -405,6 +405,8 @@
     font: 700 11.5px var(--sans); color: #fff; border: 2px solid #fff;
     box-shadow: 0 2px 8px rgba(0,0,0,.45); }
   .leaflet-popup-content { font-family: var(--sans); font-size: 13.5px; }
+  html[data-theme="dark"] .leaflet-tile-pane {
+    filter: invert(90%) hue-rotate(180deg) brightness(.92) contrast(.9); }
   .loc-row { display: flex; gap: 10px; align-items: center; }
   .loc-row input { flex: 1; }
   .loc-find { background: none; border: 1px solid var(--line-dark); color: var(--ink);
@@ -1204,10 +1206,8 @@ function loadLeaflet() {
   return leafletReady;
 }
 function tileLayer() {
-  const dark = document.documentElement.dataset.theme === "dark";
-  return L.tileLayer(
-    `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`,
-    { attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 19 });
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 });
 }
 function setTab(next) {
   tab = next;
