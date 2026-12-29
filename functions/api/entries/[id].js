@@ -44,8 +44,13 @@ export async function onRequestPut({ request, env, params }) {
     lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(photoKeys),
   };
-  for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = entry[f];
-  row[`${p}_comments`] = entry.comments;
+  if (entry.clearHalf) {
+    for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = null;
+    row[`${p}_comments`] = "";
+  } else {
+    for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = entry[f];
+    row[`${p}_comments`] = entry.comments;
+  }
 
   await env.DB.prepare(
     `UPDATE entries SET place = ?, item = ?, date = ?,
