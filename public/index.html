@@ -1484,40 +1484,58 @@ $("loc-find").addEventListener("click", async () => {
       box.appendChild(btn);
     }
   };
-  // Photon first (better place ranking), Nominatim as fallback.
-  try {
-    const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en`);
-    if (!res.ok) throw new Error("photon " + res.status);
-    const data = await res.json();
-    const feats = (data.features || []).filter((f) => f.geometry?.coordinates);
-    if (!feats.length) throw new Error("empty");
-    showResults(feats.map((f) => ({
-      name: f.properties.name || q,
-      detail: [[f.properties.housenumber, f.properties.street].filter(Boolean).join(" "),
-               f.properties.city, f.properties.state].filter(Boolean).join(", "),
-      lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
-    })));
-    return;
-  } catch { /* fall through */ }
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`);
-    if (!res.ok) throw new Error("nominatim " + res.status);
-    const data = await res.json();
-    if (!data.length) {
-      box.innerHTML = '<p class="rec-note">No matches — try adding the city, or search the street and drag the pin.</p>';
-      return;
-    }
-    showResults(data.map((r) => {
+  // Both geocoders search OpenStreetMap, which doesn't list every
+  // business (Wake and Late isn't in it at all). Query both — Photon
+  // alone returns far-away junk instead of nothing, which used to
+  // block the Nominatim fallback — bias toward SoCal, merge, and
+  // rank real name matches first.
+  const photon = fetch(
+    `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en&lat=33.95&lon=-117.9`)
+    .then((r) => r.ok ? r.json() : Promise.reject())
+    .then((data) => (data.features || [])
+      .filter((f) => f.geometry?.coordinates)
+      .map((f) => ({
+        name: f.properties.name || q,
+        detail: [[f.properties.housenumber, f.properties.street].filter(Boolean).join(" "),
+                 f.properties.city, f.properties.state].filter(Boolean).join(", "),
+        lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+      })))
+    .catch(() => []);
+  const nominatim = fetch(
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&viewbox=-118.7,34.4,-117.0,33.3&q=${encodeURIComponent(q)}`)
+    .then((r) => r.ok ? r.json() : Promise.reject())
+    .then((data) => data.map((r) => {
       const parts = r.display_name.split(",");
       return { name: r.name || parts[0],
                detail: parts.slice(1, 5).join(",").trim(),
                lat: Number(r.lat), lng: Number(r.lon) };
-    }));
-  } catch {
-    box.innerHTML = '<p class="rec-note">Search failed — check connection and retry.</p>';
+    }))
+    .catch(() => []);
+  const [a, b] = await Promise.all([photon, nominatim]);
+  const seen = new Set();
+  const tokens = q.toLowerCase().replace(/&/g, "and").split(/[^a-z0-9]+/).filter(Boolean);
+  const score = (r) => {
+    const name = r.name.toLowerCase().replace(/&/g, "and");
+    return tokens.filter((t) => name.includes(t)).length;
+  };
+  const results = [...a, ...b]
+    .filter((r) => {
+      const key = r.name.toLowerCase() + "|" + r.lat.toFixed(3) + "|" + r.lng.toFixed(3);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((x, y) => score(y) - score(x))
+    .slice(0, 8);
+  if (!results.length) {
+    box.innerHTML = '<p class="rec-note">No matches — this place may not be on OpenStreetMap. Search its street address + zip instead, then drag the pin.</p>';
+    return;
   }
+  showResults(results);
+  const note = document.createElement("p");
+  note.className = "rec-note";
+  note.textContent = "Not listed? Search the street address + zip, then drag the pin.";
+  box.appendChild(note);
 });
 </script>
 
