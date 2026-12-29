@@ -39,6 +39,9 @@ export async function onRequestPost({ request, env }) {
   }
   const { entry, error } = validateEntry(body);
   if (error) return error;
+  if (entry.clearHalf) {
+    return json({ error: "Rate it to start an entry." }, 400);
+  }
 
   const id = crypto.randomUUID();
   const stored = await storePhotos(env, id, body.photos);
