@@ -108,12 +108,18 @@ export function validateEntry(body) {
       ? body.keepPhotos.filter((u) => typeof u === "string").slice(0, 8)
       : null,
   };
-  for (const field of [...RATING_FIELDS, "overall"]) {
-    const v = Number(body.ratings?.[field]);
-    if (!Number.isFinite(v) || v < 0 || v > 10) {
-      return { error: json({ error: `Rate the ${field} from 0 to 10.` }, 400) };
+  // clearHalf: save the shared fields (place, date, location, photos)
+  // without this person's rating — either removing a rating that was
+  // added by mistake, or editing shared details before rating.
+  entry.clearHalf = body.clearHalf === true;
+  if (!entry.clearHalf) {
+    for (const field of [...RATING_FIELDS, "overall"]) {
+      const v = Number(body.ratings?.[field]);
+      if (!Number.isFinite(v) || v < 0 || v > 10) {
+        return { error: json({ error: `Rate the ${field} from 0 to 10.` }, 400) };
+      }
+      entry[field] = Math.round(v * 2) / 2; // half-point steps
     }
-    entry[field] = Math.round(v * 2) / 2; // half-point steps
   }
   return { entry };
 }
@@ -177,7 +183,10 @@ export function rowToEntry(row) {
     monkey,
     tree,
     complete,
-    waitingOn: complete ? null : monkey ? "tree" : "monkey",
+    waitingOn: complete ? null
+      : monkey && !tree ? "tree"
+      : tree && !monkey ? "monkey"
+      : null, // neither half in yet
     overall: complete
       ? Math.round(((monkey.overall + tree.overall) / 2) * 10) / 10
       : null,
