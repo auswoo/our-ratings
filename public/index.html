@@ -9,7 +9,7 @@
 <meta property="og:image" content="https://our-ratings.pages.dev/favicon.png">
 <meta name="twitter:card" content="summary">
 <meta property="og:description" content="Monkey and Tree rate breakfast burritos, together.">
-<meta name="theme-color" content="#fafafa">
+<meta name="theme-color" id="theme-color" content="#111111">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Mono&display=swap" rel="stylesheet">
@@ -23,6 +23,7 @@
     var saved = localStorage.getItem("bb-theme");
     var theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     document.documentElement.dataset.theme = theme;
+    document.getElementById("theme-color").content = theme === "dark" ? "#111111" : "#fbfbfa";
   })();
 </script>
 <style>
@@ -166,8 +167,25 @@
   .gallery { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory;
     margin-bottom: 16px; scrollbar-width: none; }
   .gallery::-webkit-scrollbar { display: none; }
-  .gallery img { flex: 0 0 100%; scroll-snap-align: start; }
+  .gallery img { flex: 0 0 100%; scroll-snap-align: start; cursor: zoom-in; }
   .gallery.multi img { flex-basis: 86%; }
+  .lightbox { position: fixed; inset: 0; background: #000; z-index: 120;
+    display: flex; flex-direction: column; }
+  .lightbox.hidden { display: none; }
+  .lightbox-close { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 16px;
+    width: 40px; height: 40px; border: 1px solid rgba(255,255,255,.35); background: transparent;
+    color: #fff; border-radius: 3px; font-size: 22px; cursor: pointer; z-index: 2; }
+  .lightbox-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
+    scrollbar-width: none; flex: 1; align-items: center; overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch; }
+  .lightbox-track::-webkit-scrollbar { display: none; }
+  .lightbox-track img { width: 100vw; max-height: 100dvh; object-fit: contain;
+    scroll-snap-align: center; flex-shrink: 0; -webkit-user-drag: none; user-select: none; }
+  .lightbox-dots { display: flex; gap: 6px; justify-content: center;
+    padding: 14px 0 calc(16px + env(safe-area-inset-bottom)); }
+  .lightbox-dots span { width: 7px; height: 7px; border-radius: 50%;
+    background: rgba(255,255,255,.35); }
+  .lightbox-dots span.on { background: #fff; }
   .waiting { color: var(--faint); font-size: 14px; padding-top: 6px; }
   .person .p-comments { font-size: 14px; color: var(--muted); margin-top: 10px; }
   .photo-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -516,9 +534,13 @@
       <div class="photo-thumbs" id="photo-thumbs"></div>
     </div>
 
+    <label class="remember" id="include-rating-row" style="display:none; margin-bottom:14px">
+      <input type="checkbox" id="include-rating" checked> Include my rating
+    </label>
+
     <div id="rater-fields"></div>
 
-    <div class="field">
+    <div class="field" id="comments-field">
       <textarea id="comments" maxlength="1000" placeholder="Comments" aria-label="Comments"></textarea>
     </div>
 
@@ -529,8 +551,17 @@
         <input type="checkbox" id="remember" checked> Remember it on this device
       </label>
     </div>
+
+    <button type="button" class="text-btn danger" id="remove-rating-btn"
+      style="display:none; margin:18px 0 8px">Remove my rating</button>
   </form>
 </dialog>
+
+<div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Photos">
+  <button type="button" id="lightbox-close" class="lightbox-close" aria-label="Close photos">&times;</button>
+  <div id="lightbox-track" class="lightbox-track"></div>
+  <div id="lightbox-dots" class="lightbox-dots"></div>
+</div>
 
 <script>
 const RATING_FIELDS = [
@@ -577,6 +608,7 @@ function face(person, score) {
 $("theme-btn").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
+  $("theme-color").content = next === "dark" ? "#111111" : "#fbfbfa";
   localStorage.setItem("bb-theme", next);
 });
 
@@ -800,7 +832,55 @@ function render() {
     b.addEventListener("click", () =>
       requirePasscode(localStorage.getItem("bb-person") || "monkey", () =>
         deleteEntry(entries.find((e) => e.id === b.dataset.delete)))));
+  document.querySelectorAll("[data-lightbox]").forEach((img) => {
+    // A swipe through the gallery shouldn't count as a tap to expand.
+    let downX = null;
+    img.addEventListener("pointerdown", (ev) => { downX = ev.clientX; });
+    img.addEventListener("click", (ev) => {
+      if (downX !== null && Math.abs(ev.clientX - downX) > 10) return;
+      const entry = entries.find((e) => e.id === img.dataset.lightbox);
+      if (entry) openLightbox(entry, Number(img.dataset.photoIdx));
+    });
+  });
 }
+
+// ---------- photo lightbox (same as Descendants) ----------
+let lightboxReturnFocus = null;
+function openLightbox(entry, startIdx) {
+  const urls = entry.photoUrls || [];
+  if (!urls.length) return;
+  const lb = $("lightbox"), track = $("lightbox-track"), dots = $("lightbox-dots");
+  track.innerHTML = urls.map((u) =>
+    `<img src="${esc(u)}" alt="Breakfast burrito from ${esc(entry.place)}">`).join("");
+  dots.innerHTML = urls.length > 1
+    ? urls.map((_, i) => `<span${i === startIdx ? ' class="on"' : ""}></span>`).join("") : "";
+  lightboxReturnFocus = document.activeElement;
+  lb.classList.remove("hidden");
+  if (!document.body.classList.contains("locked")) lockScroll();
+  requestAnimationFrame(() => { track.scrollLeft = startIdx * track.clientWidth; });
+  track.onscroll = () => {
+    const i = Math.round(track.scrollLeft / track.clientWidth);
+    dots.querySelectorAll("span").forEach((d, j) => d.classList.toggle("on", i === j));
+  };
+  $("lightbox-close").focus({ preventScroll: true });
+}
+function closeLightbox() {
+  if ($("lightbox").classList.contains("hidden")) return;
+  $("lightbox").classList.add("hidden");
+  unlockScroll();
+  if (lightboxReturnFocus) lightboxReturnFocus.focus({ preventScroll: true });
+}
+$("lightbox-close").addEventListener("click", closeLightbox);
+$("lightbox").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget || e.target.id === "lightbox-track") closeLightbox();
+});
+document.addEventListener("keydown", (e) => {
+  if ($("lightbox").classList.contains("hidden")) return;
+  const track = $("lightbox-track");
+  if (e.key === "Escape") closeLightbox();
+  if (e.key === "ArrowRight") track.scrollBy({ left: track.clientWidth, behavior: "smooth" });
+  if (e.key === "ArrowLeft") track.scrollBy({ left: -track.clientWidth, behavior: "smooth" });
+});
 
 function personHtml(entry, person, name) {
   const scores = entry[person];
@@ -854,7 +934,7 @@ function entryHtml(e, rankIndex) {
     </div>`;
   const gallery = e.photoUrls?.length ? `
       <div class="gallery${e.photoUrls.length > 1 ? " multi" : ""}">
-        ${e.photoUrls.map((u) => `<img class="photo" src="${esc(u)}" alt="Breakfast burrito from ${esc(e.place)}" loading="lazy">`).join("")}
+        ${e.photoUrls.map((u, i) => `<img class="photo" src="${esc(u)}" alt="Breakfast burrito from ${esc(e.place)}" loading="lazy" data-lightbox="${e.id}" data-photo-idx="${i}" title="Tap to expand">`).join("")}
       </div>` : "";
   return `
   <article class="entry${e.id === openId ? " open" : ""}" data-focus="${focus}">
@@ -868,7 +948,7 @@ function entryHtml(e, rankIndex) {
         <span class="rowsub">
           <span>${esc([e.item, date].filter(Boolean).join(" · "))}</span>
           ${subFaces}
-          ${e.complete ? "" : `<span>Waiting on ${waitingName}</span>`}
+          ${e.complete ? "" : e.waitingOn ? `<span>Waiting on ${waitingName}</span>` : `<span>Not rated yet</span>`}
         </span>
       </span>
       <span class="val${rankIndex === 0 && sortMode === "rating" ? " leader" : ""}">${e.complete ? fmt(e.overall) : "–"}</span>
@@ -994,6 +1074,15 @@ function openForm(entry = null, person = null) {
   renderPhotoThumbs();
   $("photo-input").value = "";
 
+  // Editing an entry your half isn't in yet: let shared details (like
+  // the location) save without auto-adding a rating. Editing your own
+  // half: offer removing it.
+  $("include-rating-row").style.display = entry && !half ? "flex" : "none";
+  $("include-rating").checked = true;
+  syncIncludeRating();
+  $("remove-rating-btn").style.display = entry && half ? "" : "none";
+  $("remove-rating-btn").textContent = `Remove ${name}'s rating`;
+
   const saved = localStorage.getItem("bb-passcode") || sessionPasscode;
   $("passcode-field").style.display = saved ? "none" : "";
   $("passcode").value = "";
@@ -1025,6 +1114,15 @@ function renderPhotoThumbs() {
 }
 
 $("cancel-btn").addEventListener("click", () => $("entry-dialog").close());
+
+function syncIncludeRating() {
+  const off = $("include-rating-row").style.display !== "none" && !$("include-rating").checked;
+  for (const id of ["rater-fields", "comments-field"]) {
+    $(id).style.opacity = off ? ".38" : "";
+    $(id).style.pointerEvents = off ? "none" : "";
+  }
+}
+$("include-rating").addEventListener("change", syncIncludeRating);
 
 $("date").addEventListener("change", () => { dateEdited = true; });
 
@@ -1133,6 +1231,15 @@ function showError(message) {
   el.style.display = "block";
 }
 
+let removeRatingPending = false;
+$("remove-rating-btn").addEventListener("click", () => {
+  const name = formPerson === "monkey" ? "Monkey" : "Tree";
+  const other = formPerson === "monkey" ? "Tree" : "Monkey";
+  if (!confirm(`Remove ${name}'s rating for ${$("place").value}? The place, photos, and ${other}'s rating stay.`)) return;
+  removeRatingPending = true;
+  $("entry-form").requestSubmit();
+});
+
 $("entry-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const saveBtn = $("save-btn");
@@ -1141,6 +1248,8 @@ $("entry-form").addEventListener("submit", async (event) => {
   try {
     const passcode = localStorage.getItem("bb-passcode") || sessionPasscode || $("passcode").value.trim();
     if (!passcode) throw new Error("Enter your passcode.");
+    const clearHalf = removeRatingPending ||
+      ($("include-rating-row").style.display !== "none" && !$("include-rating").checked);
     const payload = {
       person: formPerson,
       place: $("place").value,
@@ -1149,11 +1258,14 @@ $("entry-form").addEventListener("submit", async (event) => {
       comments: $("comments").value,
       lat: formLat, lng: formLng,
       ratings: {},
+      clearHalf,
       photos: pendingPhotos,
       keepPhotos: keepPhotoUrls,
     };
-    for (const [key] of [...RATING_FIELDS, ["overall"]]) {
-      payload.ratings[key] = scoreValue(formPerson, key);
+    if (!clearHalf) {
+      for (const [key] of [...RATING_FIELDS, ["overall"]]) {
+        payload.ratings[key] = scoreValue(formPerson, key);
+      }
     }
 
     const res = await fetch(editingId ? `/api/entries/${editingId}` : "/api/entries", {
@@ -1174,6 +1286,7 @@ $("entry-form").addEventListener("submit", async (event) => {
     showError(err.message);
     if (!localStorage.getItem("bb-passcode")) $("passcode-field").style.display = "";
   } finally {
+    removeRatingPending = false;
     saveBtn.disabled = false;
     saveBtn.textContent = "Save";
   }
@@ -1298,7 +1411,7 @@ function renderRecords() {
     const bounds = [];
     for (const e of pinned) {
       const score = e.complete ? fmt(e.overall)
-        : fmt((e.monkey || e.tree).overall);
+        : (e.monkey || e.tree) ? fmt((e.monkey || e.tree).overall) : "–";
       const color = e.complete
         ? (e.monkey.overall >= e.tree.overall ? "#c98a55" : "#4fb36b")
         : "#8e8e88";
@@ -1308,7 +1421,8 @@ function renderRecords() {
         .addTo(map)
         .bindPopup(`<strong>${esc(e.place)}</strong><br>${e.complete
           ? `${fmt(e.overall)} combined`
-          : `Waiting on ${e.waitingOn === "monkey" ? "Monkey" : "Tree"}`}<br>${fmtDate(e.date)}`);
+          : e.waitingOn ? `Waiting on ${e.waitingOn === "monkey" ? "Monkey" : "Tree"}`
+          : "Not rated yet"}<br>${fmtDate(e.date)}`);
       bounds.push([e.lat, e.lng]);
     }
     if (bounds.length === 1) map.setView(bounds[0], 14);
