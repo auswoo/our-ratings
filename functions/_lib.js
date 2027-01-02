@@ -101,8 +101,41 @@ export function ensureCategoryColumn(env) {
   return categoryColumnReady;
 }
 
-// One entry, two halves: each person submits only their own scores
-// and comment. A half is either fully present or fully absent.
+let itemColumnsReady = null;
+// Items used to be one shared column; now each half has its own optional
+// item (Monkey and Tree may order different things). Add the per-person
+// columns on the first write after deploy and backfill both from the old
+// shared item so nothing is lost. Backfill only runs for a column that
+// was just added, so an item someone later clears stays cleared.
+export function ensureItemColumns(env) {
+  if (!itemColumnsReady) {
+    itemColumnsReady = (async () => {
+      for (const person of PEOPLE) {
+        let added = false;
+        try {
+          await env.DB.prepare(
+            `ALTER TABLE entries ADD COLUMN ${person}_item TEXT NOT NULL DEFAULT ''`
+          ).run();
+          added = true;
+        } catch (err) {
+          if (!/duplicate column/i.test(String(err?.message || err))) throw err;
+        }
+        if (added) {
+          await env.DB.prepare(
+            `UPDATE entries SET ${person}_item = item WHERE ${person}_item = ''`
+          ).run();
+        }
+      }
+    })().catch((err) => {
+      itemColumnsReady = null;
+      throw err;
+    });
+  }
+  return itemColumnsReady;
+}
+
+// One entry, two halves: each person submits only their own scores,
+// comment, and optional item. A half is either fully present or absent.
 // Validate a create/edit payload. Returns { entry } or { error }.
 export function validateEntry(body) {
   if (!body || typeof body !== "object") {
@@ -190,6 +223,10 @@ function personScores(row, person) {
     ? row[`${person}_overall`]
     : Math.round((total / 4) * 10) / 10;
   scores.comments = row[`${person}_comments`] || "";
+  // Rows read before the per-person columns exist fall back to the old
+  // shared item for both halves; once the column exists, '' means the
+  // person deliberately left it blank.
+  scores.item = row[`${person}_item`] != null ? row[`${person}_item`] : (row.item || "");
   return scores;
 }
 
@@ -203,7 +240,8 @@ export function rowToEntry(row) {
     id: row.id,
     category: normalizeCategory(row.category),
     place: row.place,
-    item: row.item,
+    // Legacy shared item, kept for alt text / form prefill fallback.
+    item: monkey?.item || tree?.item || row.item || "",
     date: row.date,
     monkey,
     tree,
