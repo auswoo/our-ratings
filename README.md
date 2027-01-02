@@ -5,7 +5,8 @@ entry is a burrito (Tortilla, Fillings, Salsa, Value) or a sandwich
 (Bread, Fillings, Build, Value), each score out of 10, plus each
 person's own Overall and optional item name (they may
 order different things; each person labels only their own item, even
-before rating; place, date, photos, and
+before rating, and labels are auto-standardized on save — trimmed,
+title-cased, acronyms like BLT kept; place, date, photos, and
 category are shared). Either person's passcode can add, edit, or
 delete a joint entry. Rankings can be filtered by category.
 
