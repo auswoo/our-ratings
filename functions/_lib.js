@@ -134,6 +134,41 @@ export function ensureItemColumns(env) {
   return itemColumnsReady;
 }
 
+// Standardize an item label so the same item doesn't get typed three
+// ways: trim, collapse whitespace, title-case. Small words stay
+// lowercase mid-label, known acronyms stay caps, and mixed-case words
+// (McMuffin) are kept as typed. Applied to item labels only, never to
+// place or comments. Existing labels normalize on their next edit.
+const SMALL_WORDS = new Set(["a", "an", "the", "and", "or", "with", "of", "on", "in", "to", "for"]);
+const ACRONYMS = new Set(["BLT", "BBQ", "XL", "PB&J", "PBJ", "BEC", "SEC"]);
+function titlePart(part, isEdge) {
+  // Keep leading/trailing punctuation (#2, "burrito,") out of the casing.
+  const m = part.match(/^([^A-Za-z0-9]*)(.*?)([^A-Za-z0-9]*)$/);
+  const [, lead, core, trail] = m;
+  if (!core) return part;
+  if (/^\d/.test(core)) return part; // 2x, #2: leave numbers alone
+  const upper = core.toUpperCase();
+  if (ACRONYMS.has(upper)) return lead + upper + trail;
+  const lower = core.toLowerCase();
+  if (!isEdge && SMALL_WORDS.has(lower)) return lead + lower + trail;
+  // Mixed case as typed (McMuffin) is deliberate; all-upper/all-lower
+  // gets title-cased. Apostrophes: don't -> Don't.
+  if (core !== upper && core !== lower) return part;
+  return lead + lower.charAt(0).toUpperCase() + lower.slice(1) + trail;
+}
+export function normalizeItemLabel(value) {
+  const clean = String(value ?? "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+  const words = clean.split(" ");
+  return words
+    .map((word, i) => {
+      const isEdge = i === 0 || i === words.length - 1;
+      return word.split("-").map((part) => titlePart(part, isEdge)).join("-");
+    })
+    .join(" ")
+    .slice(0, 120);
+}
+
 // One entry, two halves: each person submits only their own scores,
 // comment, and optional item label. A half is either fully present or
 // absent; an item label can exist before that half is rated.
@@ -157,9 +192,9 @@ export function validateEntry(body) {
   const items = {};
   const ownKey = `${person}Item`;
   if (Object.prototype.hasOwnProperty.call(body, ownKey) && body[ownKey] != null) {
-    items[person] = String(body[ownKey]).trim().slice(0, 120);
+    items[person] = normalizeItemLabel(body[ownKey]);
   } else if (Object.prototype.hasOwnProperty.call(body, "item") && body.item != null) {
-    items[person] = String(body.item).trim().slice(0, 120);
+    items[person] = normalizeItemLabel(body.item);
   }
 
   const entry = {
