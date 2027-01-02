@@ -134,10 +134,9 @@ export function ensureItemColumns(env) {
   return itemColumnsReady;
 }
 
-// One entry, two halves: each person submits only their own scores and
-// comment, but either person may label both optional items (Monkey got /
-// Tree got). A half is either fully present or absent; an item label can
-// exist before that half is rated.
+// One entry, two halves: each person submits only their own scores,
+// comment, and optional item label. A half is either fully present or
+// absent; an item label can exist before that half is rated.
 // Validate a create/edit payload. Returns { entry } or { error }.
 export function validateEntry(body) {
   if (!body || typeof body !== "object") {
@@ -150,18 +149,16 @@ export function validateEntry(body) {
   const place = String(body.place || "").trim().slice(0, 120);
   if (!place) return { error: json({ error: "Add where it's from." }, 400) };
 
-  // Both item labels are editable from either form. A field that is
-  // omitted leaves that label unchanged; an empty string clears it.
-  // Legacy clients sending only `item` set their own label.
+  // Own-half only: only the sender's item label may be set. A partner
+  // item field (e.g. from an old cached client) is ignored, leaving
+  // that label unchanged. Omitting your own field leaves it unchanged;
+  // an empty string clears it. Legacy clients sending only `item` set
+  // their own label.
   const items = {};
-  for (const who of PEOPLE) {
-    const key = `${who}Item`;
-    if (Object.prototype.hasOwnProperty.call(body, key) && body[key] != null) {
-      items[who] = String(body[key]).trim().slice(0, 120);
-    }
-  }
-  if (!Object.keys(items).length &&
-      Object.prototype.hasOwnProperty.call(body, "item") && body.item != null) {
+  const ownKey = `${person}Item`;
+  if (Object.prototype.hasOwnProperty.call(body, ownKey) && body[ownKey] != null) {
+    items[person] = String(body[ownKey]).trim().slice(0, 120);
+  } else if (Object.prototype.hasOwnProperty.call(body, "item") && body.item != null) {
     items[person] = String(body.item).trim().slice(0, 120);
   }
 
@@ -251,7 +248,7 @@ function personScores(row, person) {
 export function rowToEntry(row) {
   const monkey = personScores(row, "monkey");
   const tree = personScores(row, "tree");
-  // Item labels live outside the halves so a label set by a partner
+  // Item labels live outside the halves so a label set before rating
   // shows (and prefills) before that person has rated. Rows read before
   // the per-person columns exist fall back to the old shared item.
   const items = {
