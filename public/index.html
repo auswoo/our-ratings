@@ -377,13 +377,24 @@
 
   .sort-row { display: flex; gap: 14px; justify-content: space-between;
     align-items: center; flex-wrap: wrap; padding: 14px 2px 2px; }
-  .cat-filter { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line);
-    border-radius: 999px; }
-  .cat-btn { background: none; border: none; padding: 5px 12px; border-radius: 999px;
-    font-size: 13px; font-weight: 600; color: var(--faint); cursor: pointer;
-    transition: background-color .15s ease, color .15s ease; }
-  .cat-btn.on { background: var(--ink); color: var(--bg); }
-  .cat-btn:active { opacity: .55; }
+  .cat-menu-wrap { position: relative; }
+  .cat-select-btn { background: none; border: none; padding: 4px 0; font-size: 13px;
+    font-weight: 600; color: var(--ink); cursor: pointer; display: flex;
+    align-items: center; gap: 5px; }
+  .cat-select-btn .chev { font-size: 9px; color: var(--faint); transition: transform .15s ease; }
+  .cat-select-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .cat-select-btn:active { opacity: .55; }
+  .cat-menu { position: absolute; top: calc(100% + 6px); left: -8px; z-index: 30;
+    min-width: 132px; padding: 5px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18); }
+  .cat-menu[hidden] { display: none; }
+  .cat-option { display: flex; width: 100%; align-items: center; justify-content: space-between;
+    background: none; border: none; padding: 8px 10px; border-radius: 8px;
+    font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; text-align: left; }
+  .cat-option.on { color: var(--ink); }
+  .cat-option .check { color: var(--leaf); font-size: 12px; }
+  .cat-option:active { background: var(--track); }
   .sort-group { display: flex; gap: 18px; align-items: center; margin-left: auto; }
   .category-row { display: flex; gap: 4px; padding: 3px; margin-bottom: 14px;
     border: 1px solid var(--line); border-radius: 999px; width: fit-content; }
@@ -607,12 +618,31 @@ let catFilter = ["all", "burrito", "sandwich"].includes(localStorage.getItem("bb
   ? localStorage.getItem("bb-category") : "all";
 const visibleEntries = () => catFilter === "all"
   ? entries : entries.filter((e) => catOf(e) === catFilter);
+const CAT_FILTERS = [["all", "All"], ["burrito", "Burritos"], ["sandwich", "Sandwiches"]];
 function catFilterHtml() {
-  const btn = (value, label) =>
-    `<button class="cat-btn${catFilter === value ? " on" : ""}" data-cat-filter="${value}" aria-pressed="${catFilter === value}">${label}</button>`;
-  return `<div class="cat-filter" role="group" aria-label="Category filter">${btn("all", "All")}${btn("burrito", "Burritos")}${btn("sandwich", "Sandwiches")}</div>`;
+  const current = CAT_FILTERS.find(([v]) => v === catFilter)?.[1] || "All";
+  const opt = ([value, label]) =>
+    `<button class="cat-option${catFilter === value ? " on" : ""}" data-cat-filter="${value}" role="option" aria-selected="${catFilter === value}">${label}${catFilter === value ? `<span class="check">✓</span>` : ""}</button>`;
+  return `<div class="cat-menu-wrap">
+    <button class="cat-select-btn" data-cat-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="Category filter">${current}<span class="chev">▾</span></button>
+    <div class="cat-menu" data-cat-menu role="listbox" hidden>${CAT_FILTERS.map(opt).join("")}</div>
+  </div>`;
 }
 function bindCatFilter(rootEl, after) {
+  const toggle = rootEl.querySelector("[data-cat-toggle]");
+  const menu = rootEl.querySelector("[data-cat-menu]");
+  if (!toggle || !menu) return;
+  const close = () => { menu.hidden = true; toggle.setAttribute("aria-expanded", "false"); };
+  toggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opening = menu.hidden;
+    document.querySelectorAll("[data-cat-menu]").forEach((m) => { m.hidden = true; });
+    document.querySelectorAll("[data-cat-toggle]").forEach((t) => t.setAttribute("aria-expanded", "false"));
+    menu.hidden = !opening;
+    toggle.setAttribute("aria-expanded", String(opening));
+  });
+  menu.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", close, { once: true });
   rootEl.querySelectorAll("[data-cat-filter]").forEach((b) =>
     b.addEventListener("click", () => {
       catFilter = b.dataset.catFilter;
