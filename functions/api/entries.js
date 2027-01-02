@@ -62,7 +62,11 @@ export async function onRequestPost({ request, env }) {
   };
   for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = entry[f];
   row[`${p}_comments`] = entry.comments;
-  row[`${p}_item`] = entry.item;
+  // Either label may be set at creation, even for the half that hasn't
+  // rated yet; it persists and prefills when they add their scores.
+  row.monkey_item = entry.items.monkey ?? "";
+  row.tree_item = entry.items.tree ?? "";
+  row.item = row.monkey_item || row.tree_item;
 
   await env.DB.prepare(
     `INSERT INTO entries
