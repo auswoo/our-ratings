@@ -1,4 +1,4 @@
-import { json, requireRater, validateEntry, decodePhoto, rowToEntry, MAX_PHOTOS } from "../_lib.js";
+import { json, requireRater, validateEntry, decodePhoto, rowToEntry, ensureCategoryColumn, MAX_PHOTOS } from "../_lib.js";
 
 // GET /api/entries — public list, newest first.
 export async function onRequestGet({ env }) {
@@ -43,6 +43,7 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Rate it to start an entry." }, 400);
   }
 
+  await ensureCategoryColumn(env);
   const id = crypto.randomUUID();
   const stored = await storePhotos(env, id, body.photos);
   if (stored.error) return stored.error;
@@ -50,7 +51,7 @@ export async function onRequestPost({ request, env }) {
   const p = entry.person;
   const now = Date.now();
   const row = {
-    id, place: entry.place, item: entry.item, date: entry.date,
+    id, category: entry.category, place: entry.place, item: entry.item, date: entry.date,
     monkey_tortilla: null, monkey_fillings: null, monkey_salsa: null,
     monkey_value: null, monkey_overall: null, monkey_comments: "",
     tree_tortilla: null, tree_fillings: null, tree_salsa: null,
@@ -63,13 +64,13 @@ export async function onRequestPost({ request, env }) {
 
   await env.DB.prepare(
     `INSERT INTO entries
-       (id, place, item, date,
+       (id, category, place, item, date,
         monkey_tortilla, monkey_fillings, monkey_salsa, monkey_value, monkey_overall, monkey_comments,
         tree_tortilla, tree_fillings, tree_salsa, tree_value, tree_overall, tree_comments,
         lat, lng, photo_keys, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
-    row.id, row.place, row.item, row.date,
+    row.id, row.category, row.place, row.item, row.date,
     row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_overall, row.monkey_comments,
     row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_overall, row.tree_comments,
     row.lat, row.lng, row.photo_keys, row.created_at
