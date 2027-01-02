@@ -1,4 +1,4 @@
-import { json, requireRater, validateEntry, rowToEntry, ensureCategoryColumn, MAX_PHOTOS } from "../../_lib.js";
+import { json, requireRater, validateEntry, rowToEntry, ensureCategoryColumn, ensureItemColumns, MAX_PHOTOS } from "../../_lib.js";
 import { storePhotos } from "../entries.js";
 
 async function getEntry(env, id) {
@@ -6,12 +6,14 @@ async function getEntry(env, id) {
 }
 
 // PUT /api/entries/:id — add or edit YOUR half (scores + your comment),
-// plus shared fields (place, item, date, photos). Either person, shared
+// plus shared fields (place, date, photos) and your own optional item. Either person, shared
 // passcode; the other half is left untouched.
 export async function onRequestPut({ request, env, params }) {
   const auth = await requireRater(request, env);
   if (auth.error) return auth.error;
 
+  await ensureCategoryColumn(env);
+  await ensureItemColumns(env);
   const existing = await getEntry(env, params.id);
   if (!existing) return json({ error: "That entry is gone." }, 404);
 
@@ -23,7 +25,6 @@ export async function onRequestPut({ request, env, params }) {
   }
   const { entry, error } = validateEntry(body);
   if (error) return error;
-  await ensureCategoryColumn(env);
 
   // Photos: keep the ones the form kept, add newly uploaded ones,
   // delete removed ones from KV.
@@ -42,28 +43,34 @@ export async function onRequestPut({ request, env, params }) {
   const row = {
     ...existing,
     category: entry.category,
-    place: entry.place, item: entry.item, date: entry.date,
+    place: entry.place, date: entry.date,
     lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(photoKeys),
   };
   if (entry.clearHalf) {
-    for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = null;
-    row[`${p}_comments`] = "";
+    // Removing an existing rating clears that half's item too. Editing
+    // shared details before rating (no half yet) leaves items untouched.
+    if (existing[`${p}_tortilla`] != null) {
+      for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = null;
+      row[`${p}_comments`] = "";
+      row[`${p}_item`] = "";
+    }
   } else {
     for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = entry[f];
     row[`${p}_comments`] = entry.comments;
+    row[`${p}_item`] = entry.item;
   }
 
   await env.DB.prepare(
-    `UPDATE entries SET category = ?, place = ?, item = ?, date = ?,
-       monkey_tortilla = ?, monkey_fillings = ?, monkey_salsa = ?, monkey_value = ?, monkey_overall = ?, monkey_comments = ?,
-       tree_tortilla = ?, tree_fillings = ?, tree_salsa = ?, tree_value = ?, tree_overall = ?, tree_comments = ?,
+    `UPDATE entries SET category = ?, place = ?, date = ?,
+       monkey_tortilla = ?, monkey_fillings = ?, monkey_salsa = ?, monkey_value = ?, monkey_overall = ?, monkey_comments = ?, monkey_item = ?,
+       tree_tortilla = ?, tree_fillings = ?, tree_salsa = ?, tree_value = ?, tree_overall = ?, tree_comments = ?, tree_item = ?,
        lat = ?, lng = ?, photo_keys = ?
      WHERE id = ?`
   ).bind(
-    row.category, row.place, row.item, row.date,
-    row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_overall, row.monkey_comments,
-    row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_overall, row.tree_comments,
+    row.category, row.place, row.date,
+    row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_overall, row.monkey_comments, row.monkey_item ?? "",
+    row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_overall, row.tree_comments, row.tree_item ?? "",
     row.lat, row.lng, row.photo_keys, params.id
   ).run();
 
