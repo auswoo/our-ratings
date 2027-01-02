@@ -1,4 +1,4 @@
-// Shared helpers for the breakfast burrito ratings API.
+// Shared helpers for the Two Halves ratings API.
 //
 // Monkey and Tree rate separately: one entry, two halves, combined
 // score once both are in. One shared passcode lives in the Cloudflare
@@ -75,10 +75,33 @@ export async function requireRater(request, env) {
   return { rater };
 }
 
+// Four score slots are shared by every category; only the labels change
+// (burrito: Tortilla/Fillings/Salsa/Value, sandwich: Bread/Fillings/
+// Build/Value), so existing scores keep their meaning per category.
 const RATING_FIELDS = ["tortilla", "fillings", "salsa", "value"];
 export const PEOPLE = ["monkey", "tree"];
+export const CATEGORIES = ["burrito", "sandwich"];
+export const normalizeCategory = (c) => CATEGORIES.includes(c) ? c : "burrito";
 
-// One burrito, two halves: each person submits only their own scores
+let categoryColumnReady = null;
+// Entries predating categories have no category column yet. Add it on the
+// first write after deploy (existing rows default to burrito) so shipping
+// the code never depends on a separate manual migration step.
+export function ensureCategoryColumn(env) {
+  if (!categoryColumnReady) {
+    categoryColumnReady = env.DB.prepare(
+      "ALTER TABLE entries ADD COLUMN category TEXT NOT NULL DEFAULT 'burrito'"
+    ).run().catch((err) => {
+      if (!/duplicate column/i.test(String(err?.message || err))) {
+        categoryColumnReady = null;
+        throw err;
+      }
+    });
+  }
+  return categoryColumnReady;
+}
+
+// One entry, two halves: each person submits only their own scores
 // and comment. A half is either fully present or fully absent.
 // Validate a create/edit payload. Returns { entry } or { error }.
 export function validateEntry(body) {
@@ -94,6 +117,7 @@ export function validateEntry(body) {
 
   const entry = {
     person,
+    category: normalizeCategory(body.category),
     place,
     item: String(body.item || "").trim().slice(0, 120),
     date: /^\d{4}-\d{2}-\d{2}$/.test(body.date || "")
@@ -177,6 +201,7 @@ export function rowToEntry(row) {
   try { photoKeys = JSON.parse(row.photo_keys || "[]"); } catch { photoKeys = []; }
   return {
     id: row.id,
+    category: normalizeCategory(row.category),
     place: row.place,
     item: row.item,
     date: row.date,
