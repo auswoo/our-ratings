@@ -375,7 +375,19 @@
     body, dialog, .entry, .character, .seam-heart, .bar i, .scorebar i { transition: none; }
   }
 
-  .sort-row { display: flex; gap: 18px; justify-content: flex-end; padding: 14px 2px 2px; }
+  .sort-row { display: flex; gap: 14px; justify-content: space-between;
+    align-items: center; flex-wrap: wrap; padding: 14px 2px 2px; }
+  .cat-filter { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line);
+    border-radius: 999px; }
+  .cat-btn { background: none; border: none; padding: 5px 12px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; color: var(--faint); cursor: pointer;
+    transition: background-color .15s ease, color .15s ease; }
+  .cat-btn.on { background: var(--ink); color: var(--bg); }
+  .cat-btn:active { opacity: .55; }
+  .sort-group { display: flex; gap: 18px; align-items: center; margin-left: auto; }
+  .category-row { display: flex; gap: 4px; padding: 3px; margin-bottom: 14px;
+    border: 1px solid var(--line); border-radius: 999px; width: fit-content; }
+  .rec-subh { font-size: 13px; font-weight: 650; color: var(--muted); margin: 16px 0 2px; }
   .sort-btn { background: none; border: none; padding: 4px 0; font-size: 13px; font-weight: 600;
     color: var(--faint); cursor: pointer; border-bottom: 2px solid transparent; }
   .sort-btn.on { color: var(--ink); border-bottom-color: var(--leaf); }
@@ -503,6 +515,10 @@
     </div>
     <p class="form-error" id="form-error"></p>
 
+    <div class="category-row" role="group" aria-label="Category">
+      <button type="button" class="cat-btn on" data-form-category="burrito" aria-pressed="true">Burrito</button>
+      <button type="button" class="cat-btn" data-form-category="sandwich" aria-pressed="false">Sandwich</button>
+    </div>
     <div class="field">
       <input type="text" id="place" required maxlength="120" placeholder="Where from?" aria-label="Where from">
     </div>
@@ -570,6 +586,15 @@ const RATING_FIELDS = [
   ["salsa", "Salsa"],
   ["value", "Value"],
 ];
+// Same four score slots, different labels per category.
+const CATEGORIES = {
+  burrito: { label: "Burrito", plural: "Burritos", item: "Breakfast burrito",
+    fields: [["tortilla", "Tortilla"], ["fillings", "Fillings"], ["salsa", "Salsa"], ["value", "Value"]] },
+  sandwich: { label: "Sandwich", plural: "Sandwiches", item: "Sandwich",
+    fields: [["tortilla", "Bread"], ["fillings", "Fillings"], ["salsa", "Build"], ["value", "Value"]] },
+};
+const catOf = (e) => CATEGORIES[e?.category] ? e.category : "burrito";
+const fieldsFor = (category) => CATEGORIES[category].fields;
 const PEOPLE = [
   ["monkey", "Monkey"],
   ["tree", "Tree"],
@@ -578,6 +603,25 @@ const PEOPLE = [
 let entries = [];
 let sortMode = localStorage.getItem("bb-sort") || "date"; // date | rating | az
 let sortDir = localStorage.getItem("bb-sort-dir") === "-1" ? -1 : 1; // 1 normal, -1 reversed
+let catFilter = ["all", "burrito", "sandwich"].includes(localStorage.getItem("bb-category"))
+  ? localStorage.getItem("bb-category") : "all";
+const visibleEntries = () => catFilter === "all"
+  ? entries : entries.filter((e) => catOf(e) === catFilter);
+function catFilterHtml() {
+  const btn = (value, label) =>
+    `<button class="cat-btn${catFilter === value ? " on" : ""}" data-cat-filter="${value}" aria-pressed="${catFilter === value}">${label}</button>`;
+  return `<div class="cat-filter" role="group" aria-label="Category filter">${btn("all", "All")}${btn("burrito", "Burritos")}${btn("sandwich", "Sandwiches")}</div>`;
+}
+function bindCatFilter(rootEl, after) {
+  rootEl.querySelectorAll("[data-cat-filter]").forEach((b) =>
+    b.addEventListener("click", () => {
+      catFilter = b.dataset.catFilter;
+      localStorage.setItem("bb-category", catFilter);
+      openId = null;
+      render();
+      if (after) after();
+    }));
+}
 let signedIn = false;
 let editingId = null;
 let openId = null; // entry whose panel is expanded
@@ -656,7 +700,7 @@ function personAvg(person) {
 
 function charactersHtml() {
   return PEOPLE.map(([person, name]) => {
-    const halves = entries.map((e) => e[person]).filter(Boolean);
+    const halves = visibleEntries().map((e) => e[person]).filter(Boolean);
     const score = halves.length
       ? `<div class="c-score">${(halves.reduce((s, x) => s + x.overall, 0) / halves.length).toFixed(1)}</div>`
       : `<div class="c-score none">–</div>`;
@@ -784,15 +828,14 @@ $("passcode-form").addEventListener("submit", async (event) => {
 });
 
 function render() {
+  $("characters").innerHTML = charactersHtml();
+  bindCharacters();
   if (entries.length === 0) {
-    $("characters").innerHTML = charactersHtml(); bindCharacters();
     $("main").innerHTML = '<p class="empty">Nothing rated yet.</p>';
     return;
   }
-  $("characters").innerHTML = charactersHtml();
-  bindCharacters();
 
-  const shown = [...entries].sort((a, b) => {
+  const shown = [...visibleEntries()].sort((a, b) => {
     let c;
     if (sortMode === "az") c = a.place.localeCompare(b.place) || b.date.localeCompare(a.date);
     else if (sortMode === "rating") {
@@ -806,8 +849,11 @@ function render() {
   const sortBtn = (mode, label) =>
     `<button class="sort-btn${sortMode === mode ? " on" : ""}" data-sort="${mode}" aria-pressed="${sortMode === mode}">${label}</button>`;
   $("main").innerHTML =
-    `<div class="sort-row">${sortBtn("date", "Date")}${sortBtn("rating", "Rating")}${sortBtn("az", "A–Z")}<button class="sort-btn sort-rev${sortDir === -1 ? " on" : ""}" id="sort-rev" aria-label="Reverse sort order" aria-pressed="${sortDir === -1}">⇅</button></div>
-     <section class="board">${shown.map((e, i) => entryHtml(e, i)).join("")}</section>`;
+    `<div class="sort-row">${catFilterHtml()}<span class="sort-group">${sortBtn("date", "Date")}${sortBtn("rating", "Rating")}${sortBtn("az", "A–Z")}<button class="sort-btn sort-rev${sortDir === -1 ? " on" : ""}" id="sort-rev" aria-label="Reverse sort order" aria-pressed="${sortDir === -1}">⇅</button></span></div>
+     ${shown.length
+       ? `<section class="board">${shown.map((e, i) => entryHtml(e, i)).join("")}</section>`
+       : `<p class="empty">No ${CATEGORIES[catFilter].plural.toLowerCase()} rated yet.</p>`}`;
+  bindCatFilter($("main"));
   document.querySelectorAll("[data-sort]").forEach((b) =>
     b.addEventListener("click", () => {
       sortMode = b.dataset.sort;
@@ -851,7 +897,7 @@ function openLightbox(entry, startIdx) {
   if (!urls.length) return;
   const lb = $("lightbox"), track = $("lightbox-track"), dots = $("lightbox-dots");
   track.innerHTML = urls.map((u) =>
-    `<img src="${esc(u)}" alt="Breakfast burrito from ${esc(entry.place)}">`).join("");
+    `<img src="${esc(u)}"     alt="${esc(entry.item || CATEGORIES[catOf(entry)].label)} from ${esc(entry.place)}">`).join("");
   dots.innerHTML = urls.length > 1
     ? urls.map((_, i) => `<span${i === startIdx ? ' class="on"' : ""}></span>`).join("") : "";
   lightboxReturnFocus = document.activeElement;
@@ -897,7 +943,7 @@ function personHtml(entry, person, name) {
     <p class="waiting">Waiting on ${name}…</p>
   </div>`;
   }
-  const rows = RATING_FIELDS.map(([key, label]) => `
+  const rows = fieldsFor(catOf(entry)).map(([key, label]) => `
     <div class="b-row">
       <span class="b-name">${label}</span>
       <span class="bar"><i style="width:${scores[key] * 10}%; background:${scoreColor(scores[key])}"></i></span>
@@ -934,7 +980,7 @@ function entryHtml(e, rankIndex) {
     </div>`;
   const gallery = e.photoUrls?.length ? `
       <div class="gallery${e.photoUrls.length > 1 ? " multi" : ""}">
-        ${e.photoUrls.map((u, i) => `<img class="photo" src="${esc(u)}" alt="Breakfast burrito from ${esc(e.place)}" loading="lazy" data-lightbox="${e.id}" data-photo-idx="${i}" title="Tap to expand">`).join("")}
+        ${e.photoUrls.map((u, i) => `<img class="photo" src="${esc(u)}" alt="${esc(e.item || CATEGORIES[catOf(e)].label)} from ${esc(e.place)}" loading="lazy" data-lightbox="${e.id}" data-photo-idx="${i}" title="Tap to expand">`).join("")}
       </div>` : "";
   return `
   <article class="entry${e.id === openId ? " open" : ""}" data-focus="${focus}">
@@ -946,7 +992,7 @@ function entryHtml(e, rankIndex) {
       <span class="namecol">
         <span class="name">${esc(e.place)}</span>
         <span class="rowsub">
-          <span>${esc([e.item, date].filter(Boolean).join(" · "))}</span>
+          <span>${esc([CATEGORIES[catOf(e)].label, e.item, date].filter(Boolean).join(" · "))}</span>
           ${subFaces}
           ${e.complete ? "" : e.waitingOn ? `<span>Waiting on ${waitingName}</span>` : `<span>Not rated yet</span>`}
         </span>
@@ -974,7 +1020,7 @@ for (const [person, name] of PEOPLE) {
     RATING_FIELDS.map(([key, label]) => `
     <div class="slider-row">
       <div class="slider-head">
-        <span>${label}</span>
+        <span data-field-label="${key}">${label}</span>
         <output id="rating-${person}-${key}-out">5.0</output>
       </div>
       <div class="scorebar" id="rating-${person}-${key}" role="slider" tabindex="0"
@@ -1040,6 +1086,27 @@ function updateFormOverall() {
   }
 }
 
+let formCategory = "burrito";
+function setFormCategory(category) {
+  formCategory = CATEGORIES[category] ? category : "burrito";
+  document.querySelectorAll("[data-form-category]").forEach((b) => {
+    const on = b.dataset.formCategory === formCategory;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  for (const [key, label] of fieldsFor(formCategory)) {
+    document.querySelectorAll(`[data-field-label="${key}"]`).forEach((el) => {
+      el.textContent = label;
+    });
+    for (const [person] of PEOPLE) {
+      $(`rating-${person}-${key}`).setAttribute("aria-label", label);
+    }
+  }
+  $("item").placeholder = CATEGORIES[formCategory].item;
+}
+document.querySelectorAll("[data-form-category]").forEach((b) =>
+  b.addEventListener("click", () => setFormCategory(b.dataset.formCategory)));
+
 function openForm(entry = null, person = null) {
   editingId = entry ? entry.id : null;
   formPerson = person || localStorage.getItem("bb-person") || "monkey";
@@ -1049,6 +1116,7 @@ function openForm(entry = null, person = null) {
     ? `${name}'s rating`
     : half ? `Edit ${name}'s half` : `Add ${name}'s scores`;
   $("form-error").style.display = "none";
+  setFormCategory(entry ? catOf(entry) : (catFilter === "sandwich" ? "sandwich" : "burrito"));
   $("place").value = entry?.place || "";
   $("item").value = entry?.item || "";
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
@@ -1252,6 +1320,7 @@ $("entry-form").addEventListener("submit", async (event) => {
       ($("include-rating-row").style.display !== "none" && !$("include-rating").checked);
     const payload = {
       person: formPerson,
+      category: formCategory,
       place: $("place").value,
       item: $("item").value,
       date: $("date").value,
@@ -1354,12 +1423,17 @@ $("nav-records").addEventListener("click", () => setTab("records"));
 const avg = (xs) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
 function renderRecords() {
   const el = $("records");
-  if (!entries.length) {
-    el.innerHTML = '<p class="empty">Nothing rated yet — records will show up here.</p>';
+  const scoped = visibleEntries();
+  if (!scoped.length) {
+    el.innerHTML = `<div class="sort-row">${catFilterHtml()}</div>` +
+      `<p class="empty">${entries.length
+        ? `No ${CATEGORIES[catFilter].plural.toLowerCase()} rated yet.`
+        : "Nothing rated yet — records will show up here."}</p>`;
+    bindCatFilter(el, renderRecords);
     return;
   }
-  const done = entries.filter((e) => e.complete);
-  const halves = (p) => entries.filter((e) => e[p]).map((e) => e[p]);
+  const done = scoped.filter((e) => e.complete);
+  const halves = (p, list = scoped) => list.filter((e) => e[p]).map((e) => e[p]);
   const mAvg = avg(halves("monkey").map((h) => h.overall));
   const tAvg = avg(halves("tree").map((h) => h.overall));
   const combined = avg(done.map((e) => e.overall));
@@ -1371,13 +1445,36 @@ function renderRecords() {
         Math.abs(a.monkey.overall - a.tree.overall))[0] : null;
   const tens = (p) => halves(p).reduce((n, h) =>
     n + RATING_FIELDS.filter(([f]) => h[f] === 10).length, 0);
-  const catAvg = (p, f) => avg(halves(p).map((h) => h[f]));
-  const pinned = entries.filter((e) => e.lat != null && e.lng != null);
+  const pinned = scoped.filter((e) => e.lat != null && e.lng != null);
+  const criteriaHtml = (category) => {
+    const list = scoped.filter((e) => catOf(e) === category);
+    if (!list.length) return "";
+    const catAvg = (p, f) => avg(halves(p, list).map((h) => h[f]));
+    return `${catFilter === "all" ? `<h4 class="rec-subh">${CATEGORIES[category].plural}</h4>` : ""}` +
+      fieldsFor(category).map(([f, label]) => {
+        const m = catAvg("monkey", f), t = catAvg("tree", f);
+        return `<div class="cat-row"><span>${label}</span>
+          <span class="cat-bars">
+            <i><b style="width:${(m || 0) * 10}%;background:#c98a55"></b></i>
+            <i><b style="width:${(t || 0) * 10}%;background:#4fb36b"></b></i>
+          </span>
+          <span>${m == null ? "–" : fmt(m)}<br>${t == null ? "–" : fmt(t)}</span></div>`;
+      }).join("");
+  };
+  const recordRows = (category) => {
+    const list = done.filter((e) => catOf(e) === category);
+    if (!list.length) return "";
+    const b = [...list].sort((x, y) => y.overall - x.overall)[0];
+    const w = [...list].sort((x, y) => x.overall - y.overall)[0];
+    return row(`Best ${CATEGORIES[category].label.toLowerCase()}`, esc(b.place), `${fmt(b.overall)} combined`) +
+      (w !== b ? row(`Roughest ${CATEGORIES[category].label.toLowerCase()}`, esc(w.place), `${fmt(w.overall)} combined`) : "");
+  };
   const row = (k, v, sub) =>
     `<div class="rec-row"><span class="k">${k}</span><span class="v">${v}${sub ? `<small>${sub}</small>` : ""}</span></div>`;
   el.innerHTML = `
+    <div class="sort-row">${catFilterHtml()}</div>
     <div class="rec-big">
-      <div><strong>${entries.length}</strong><span>places tried</span></div>
+      <div><strong>${scoped.length}</strong><span>places tried</span></div>
       <div><strong>${combined == null ? "–" : fmt(combined)}</strong><span>average combined</span></div>
       <div><strong>${done.length}</strong><span>both halves in</span></div>
     </div>
@@ -1389,21 +1486,13 @@ function renderRecords() {
     ${row("Tens given", `${tens("monkey")} – ${tens("tree")}`, "Monkey – Tree")}
     ${disagree ? row("Biggest disagreement", esc(disagree.place),
       `Monkey ${fmt(disagree.monkey.overall)} · Tree ${fmt(disagree.tree.overall)}`) : ""}
-    <h3 class="rec-h">Category averages</h3>
-    ${RATING_FIELDS.map(([f, label]) => {
-      const m = catAvg("monkey", f), t = catAvg("tree", f);
-      return `<div class="cat-row"><span>${label}</span>
-        <span class="cat-bars">
-          <i><b style="width:${(m || 0) * 10}%;background:#c98a55"></b></i>
-          <i><b style="width:${(t || 0) * 10}%;background:#4fb36b"></b></i>
-        </span>
-        <span>${m == null ? "–" : fmt(m)}<br>${t == null ? "–" : fmt(t)}</span></div>`;
-    }).join("")}
+    <h3 class="rec-h">Criteria averages</h3>
+    ${criteriaHtml("burrito")}${criteriaHtml("sandwich")}
     <p class="rec-note">Top bar Monkey, bottom bar Tree.</p>
     <h3 class="rec-h">Records</h3>
-    ${best ? row("Best burrito", esc(best.place), `${fmt(best.overall)} combined`) : ""}
-    ${worst && worst !== best ? row("Roughest outing", esc(worst.place), `${fmt(worst.overall)} combined`) : ""}
+    ${recordRows("burrito")}${recordRows("sandwich")}
   `;
+  bindCatFilter(el, renderRecords);
   loadLeaflet().then(() => {
     const map = L.map("rec-map", { scrollWheelZoom: false });
     tileLayer().addTo(map);
@@ -1419,7 +1508,7 @@ function renderRecords() {
         className: "", iconSize: [30, 30], iconAnchor: [15, 15],
         html: `<div class="pin-dot" style="background:${color}">${score}</div>` }) })
         .addTo(map)
-        .bindPopup(`<strong>${esc(e.place)}</strong><br>${e.complete
+        .bindPopup(`<strong>${esc(e.place)}</strong><br>${CATEGORIES[catOf(e)].label} · ${e.complete
           ? `${fmt(e.overall)} combined`
           : e.waitingOn ? `Waiting on ${e.waitingOn === "monkey" ? "Monkey" : "Tree"}`
           : "Not rated yet"}<br>${fmtDate(e.date)}`);
