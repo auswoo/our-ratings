@@ -134,8 +134,10 @@ export function ensureItemColumns(env) {
   return itemColumnsReady;
 }
 
-// One entry, two halves: each person submits only their own scores,
-// comment, and optional item. A half is either fully present or absent.
+// One entry, two halves: each person submits only their own scores and
+// comment, but either person may label both optional items (Monkey got /
+// Tree got). A half is either fully present or absent; an item label can
+// exist before that half is rated.
 // Validate a create/edit payload. Returns { entry } or { error }.
 export function validateEntry(body) {
   if (!body || typeof body !== "object") {
@@ -148,11 +150,27 @@ export function validateEntry(body) {
   const place = String(body.place || "").trim().slice(0, 120);
   if (!place) return { error: json({ error: "Add where it's from." }, 400) };
 
+  // Both item labels are editable from either form. A field that is
+  // omitted leaves that label unchanged; an empty string clears it.
+  // Legacy clients sending only `item` set their own label.
+  const items = {};
+  for (const who of PEOPLE) {
+    const key = `${who}Item`;
+    if (Object.prototype.hasOwnProperty.call(body, key) && body[key] != null) {
+      items[who] = String(body[key]).trim().slice(0, 120);
+    }
+  }
+  if (!Object.keys(items).length &&
+      Object.prototype.hasOwnProperty.call(body, "item") && body.item != null) {
+    items[person] = String(body.item).trim().slice(0, 120);
+  }
+
   const entry = {
     person,
     category: normalizeCategory(body.category),
     place,
-    item: String(body.item || "").trim().slice(0, 120),
+    items,
+    item: items[person] || "",
     date: /^\d{4}-\d{2}-\d{2}$/.test(body.date || "")
       ? body.date
       : new Date().toISOString().slice(0, 10),
@@ -233,6 +251,13 @@ function personScores(row, person) {
 export function rowToEntry(row) {
   const monkey = personScores(row, "monkey");
   const tree = personScores(row, "tree");
+  // Item labels live outside the halves so a label set by a partner
+  // shows (and prefills) before that person has rated. Rows read before
+  // the per-person columns exist fall back to the old shared item.
+  const items = {
+    monkey: row.monkey_item != null ? row.monkey_item : (row.item || ""),
+    tree: row.tree_item != null ? row.tree_item : (row.item || ""),
+  };
   const complete = Boolean(monkey && tree);
   let photoKeys = [];
   try { photoKeys = JSON.parse(row.photo_keys || "[]"); } catch { photoKeys = []; }
@@ -240,8 +265,9 @@ export function rowToEntry(row) {
     id: row.id,
     category: normalizeCategory(row.category),
     place: row.place,
+    items,
     // Legacy shared item, kept for alt text / form prefill fallback.
-    item: monkey?.item || tree?.item || row.item || "",
+    item: items.monkey || items.tree || row.item || "",
     date: row.date,
     monkey,
     tree,
