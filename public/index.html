@@ -331,11 +331,9 @@
   #entry-dialog .field input:focus, #entry-dialog .field textarea:focus {
     outline: none; border-bottom-color: var(--ink); }
   #place { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-  .items-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .items-row .field { min-width: 0; }
-  #entry-dialog .items-row .field label { display: block; font-size: 12px;
+  #entry-dialog .item-field label { display: block; font-size: 12px;
     font-weight: 600; color: var(--faint); margin-bottom: 2px; }
-  .items-row input { width: 100%; box-sizing: border-box; }
+  .item-field input { width: 100%; box-sizing: border-box; }
   .date-field { max-width: 150px; }
   #entry-dialog fieldset.rater { border: none; padding: 6px 0 0; margin: 10px 0 4px; }
   #entry-dialog fieldset.rater legend { display: none; }
@@ -544,15 +542,9 @@
     <div class="field">
       <input type="text" id="place" required maxlength="120" placeholder="Where from?" aria-label="Where from">
     </div>
-    <div class="items-row" id="items-field">
-      <div class="field">
-        <label for="monkey-item">Monkey got</label>
-        <input type="text" id="monkey-item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="What Monkey got (optional)">
-      </div>
-      <div class="field">
-        <label for="tree-item">Tree got</label>
-        <input type="text" id="tree-item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="What Tree got (optional)">
-      </div>
+    <div class="field item-field" id="item-field">
+      <label for="own-item" id="own-item-label">Your item</label>
+      <input type="text" id="own-item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="Your item (optional)">
     </div>
     <div class="field date-field">
       <input type="date" id="date" required aria-label="Date">
@@ -1150,9 +1142,7 @@ function setFormCategory(category) {
       $(`rating-${person}-${key}`).setAttribute("aria-label", label);
     }
   }
-  for (const who of ["monkey", "tree"]) {
-    $(`${who}-item`).placeholder = `${CATEGORIES[formCategory].item} (optional)`;
-  }
+  $("own-item").placeholder = `${CATEGORIES[formCategory].item} (optional)`;
 }
 document.querySelectorAll("[data-form-category]").forEach((b) =>
   b.addEventListener("click", () => setFormCategory(b.dataset.formCategory)));
@@ -1168,13 +1158,13 @@ function openForm(entry = null, person = null) {
   $("form-error").style.display = "none";
   setFormCategory(entry ? catOf(entry) : (catFilter === "sandwich" ? "sandwich" : "burrito"));
   $("place").value = entry?.place || "";
-  for (const who of ["monkey", "tree"]) {
-    // Prefill both labels, including one a partner set before this
-    // half was rated; legacy entries fall back to the shared item.
-    $(`${who}-item`).value = entry
-      ? entry.items?.[who] ?? entry[who]?.item ?? entry.item ?? ""
-      : "";
-  }
+  // Own-half only: prefill your label (set before rating, or legacy
+  // shared-item fallback); the partner's label isn't shown or sent.
+  $("own-item-label").textContent = `${name} got`;
+  $("own-item").setAttribute("aria-label", `What ${name} got (optional)`);
+  $("own-item").value = entry
+    ? entry.items?.[formPerson] ?? half?.item ?? entry.item ?? ""
+    : "";
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
   dateEdited = Boolean(entry);
   $("comments").value = half?.comments || "";
@@ -1378,8 +1368,7 @@ $("entry-form").addEventListener("submit", async (event) => {
       person: formPerson,
       category: formCategory,
       place: $("place").value,
-      monkeyItem: $("monkey-item").value,
-      treeItem: $("tree-item").value,
+      [`${formPerson}Item`]: $("own-item").value,
       date: $("date").value,
       comments: $("comments").value,
       lat: formLat, lng: formLng,
