@@ -1,4 +1,4 @@
-import { json, requireRater, validateEntry, rowToEntry, MAX_PHOTOS } from "../../_lib.js";
+import { json, requireRater, validateEntry, rowToEntry, ensureCategoryColumn, MAX_PHOTOS } from "../../_lib.js";
 import { storePhotos } from "../entries.js";
 
 async function getEntry(env, id) {
@@ -23,6 +23,7 @@ export async function onRequestPut({ request, env, params }) {
   }
   const { entry, error } = validateEntry(body);
   if (error) return error;
+  await ensureCategoryColumn(env);
 
   // Photos: keep the ones the form kept, add newly uploaded ones,
   // delete removed ones from KV.
@@ -40,6 +41,7 @@ export async function onRequestPut({ request, env, params }) {
   const p = entry.person;
   const row = {
     ...existing,
+    category: entry.category,
     place: entry.place, item: entry.item, date: entry.date,
     lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(photoKeys),
@@ -53,13 +55,13 @@ export async function onRequestPut({ request, env, params }) {
   }
 
   await env.DB.prepare(
-    `UPDATE entries SET place = ?, item = ?, date = ?,
+    `UPDATE entries SET category = ?, place = ?, item = ?, date = ?,
        monkey_tortilla = ?, monkey_fillings = ?, monkey_salsa = ?, monkey_value = ?, monkey_overall = ?, monkey_comments = ?,
        tree_tortilla = ?, tree_fillings = ?, tree_salsa = ?, tree_value = ?, tree_overall = ?, tree_comments = ?,
        lat = ?, lng = ?, photo_keys = ?
      WHERE id = ?`
   ).bind(
-    row.place, row.item, row.date,
+    row.category, row.place, row.item, row.date,
     row.monkey_tortilla, row.monkey_fillings, row.monkey_salsa, row.monkey_value, row.monkey_overall, row.monkey_comments,
     row.tree_tortilla, row.tree_fillings, row.tree_salsa, row.tree_value, row.tree_overall, row.tree_comments,
     row.lat, row.lng, row.photo_keys, params.id
