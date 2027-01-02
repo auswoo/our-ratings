@@ -4,7 +4,9 @@ Public website. Anyone can view. Monkey and Tree rate together: every
 entry is a burrito (Tortilla, Fillings, Salsa, Value) or a sandwich
 (Bread, Fillings, Build, Value), each score out of 10, plus each
 person's own Overall and optional item name (they may
-order different things; place, date, photos, and category are shared). Either person's passcode can add, edit, or
+order different things; either person can label both items from either
+form, even before the other half is rated; place, date, photos, and
+category are shared). Either person's passcode can add, edit, or
 delete a joint entry. Rankings can be filtered by category.
 
 ## How it works
