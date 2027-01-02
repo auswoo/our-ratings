@@ -6,8 +6,10 @@ async function getEntry(env, id) {
 }
 
 // PUT /api/entries/:id — add or edit YOUR half (scores + your comment),
-// plus shared fields (place, date, photos) and your own optional item. Either person, shared
-// passcode; the other half is left untouched.
+// plus shared fields (place, date, photos) and both optional item labels
+// (either person may label what both got). The other person's scores and
+// comment are left untouched; an omitted item field leaves that label
+// unchanged, an empty string clears it.
 export async function onRequestPut({ request, env, params }) {
   const auth = await requireRater(request, env);
   if (auth.error) return auth.error;
@@ -47,9 +49,19 @@ export async function onRequestPut({ request, env, params }) {
     lat: entry.lat, lng: entry.lng,
     photo_keys: JSON.stringify(photoKeys),
   };
+  // Item labels first: both may be set/cleared from either form,
+  // including a shared-details edit with no rating included, without
+  // touching either half's scores.
+  for (const who of ["monkey", "tree"]) {
+    if (Object.prototype.hasOwnProperty.call(entry.items, who)) {
+      row[`${who}_item`] = entry.items[who];
+    }
+  }
   if (entry.clearHalf) {
-    // Removing an existing rating clears that half's item too. Editing
-    // shared details before rating (no half yet) leaves items untouched.
+    // Removing an existing rating clears that half and its own item
+    // (overriding any label sent with the removal); the partner's label
+    // above still applies. Editing shared details before rating (no
+    // half yet) adds no rating and keeps both labels.
     if (existing[`${p}_tortilla`] != null) {
       for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = null;
       row[`${p}_comments`] = "";
@@ -58,7 +70,6 @@ export async function onRequestPut({ request, env, params }) {
   } else {
     for (const f of ["tortilla", "fillings", "salsa", "value", "overall"]) row[`${p}_${f}`] = entry[f];
     row[`${p}_comments`] = entry.comments;
-    row[`${p}_item`] = entry.item;
   }
 
   await env.DB.prepare(
