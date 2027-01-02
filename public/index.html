@@ -331,7 +331,12 @@
   #entry-dialog .field input:focus, #entry-dialog .field textarea:focus {
     outline: none; border-bottom-color: var(--ink); }
   #place { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-  .item-date { display: grid; grid-template-columns: 1fr 150px; gap: 16px; }
+  .items-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .items-row .field { min-width: 0; }
+  #entry-dialog .items-row .field label { display: block; font-size: 12px;
+    font-weight: 600; color: var(--faint); margin-bottom: 2px; }
+  .items-row input { width: 100%; box-sizing: border-box; }
+  .date-field { max-width: 150px; }
   #entry-dialog fieldset.rater { border: none; padding: 6px 0 0; margin: 10px 0 4px; }
   #entry-dialog fieldset.rater legend { display: none; }
   .scorebar { height: 30px; gap: 2px; }
@@ -539,13 +544,18 @@
     <div class="field">
       <input type="text" id="place" required maxlength="120" placeholder="Where from?" aria-label="Where from">
     </div>
-    <div class="item-date">
-      <div class="field" id="item-field">
-        <input type="text" id="item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="What you got (optional)">
+    <div class="items-row" id="items-field">
+      <div class="field">
+        <label for="monkey-item">Monkey got</label>
+        <input type="text" id="monkey-item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="What Monkey got (optional)">
       </div>
       <div class="field">
-        <input type="date" id="date" required aria-label="Date">
+        <label for="tree-item">Tree got</label>
+        <input type="text" id="tree-item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="What Tree got (optional)">
       </div>
+    </div>
+    <div class="field date-field">
+      <input type="date" id="date" required aria-label="Date">
     </div>
 
 
@@ -976,6 +986,7 @@ function personHtml(entry, person, name) {
         <div class="p-score">–</div>
       </div>
     </div>
+    ${entry.items?.[person] ? `<p class="p-item">${esc(entry.items[person])}</p>` : ""}
     <p class="waiting">Waiting on ${name}…</p>
   </div>`;
   }
@@ -1139,7 +1150,9 @@ function setFormCategory(category) {
       $(`rating-${person}-${key}`).setAttribute("aria-label", label);
     }
   }
-  $("item").placeholder = `${CATEGORIES[formCategory].item} (optional)`;
+  for (const who of ["monkey", "tree"]) {
+    $(`${who}-item`).placeholder = `${CATEGORIES[formCategory].item} (optional)`;
+  }
 }
 document.querySelectorAll("[data-form-category]").forEach((b) =>
   b.addEventListener("click", () => setFormCategory(b.dataset.formCategory)));
@@ -1155,7 +1168,13 @@ function openForm(entry = null, person = null) {
   $("form-error").style.display = "none";
   setFormCategory(entry ? catOf(entry) : (catFilter === "sandwich" ? "sandwich" : "burrito"));
   $("place").value = entry?.place || "";
-  $("item").value = half?.item ?? (entry && !half ? entry.item || "" : "");
+  for (const who of ["monkey", "tree"]) {
+    // Prefill both labels, including one a partner set before this
+    // half was rated; legacy entries fall back to the shared item.
+    $(`${who}-item`).value = entry
+      ? entry.items?.[who] ?? entry[who]?.item ?? entry.item ?? ""
+      : "";
+  }
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
   dateEdited = Boolean(entry);
   $("comments").value = half?.comments || "";
@@ -1222,7 +1241,7 @@ $("cancel-btn").addEventListener("click", () => $("entry-dialog").close());
 
 function syncIncludeRating() {
   const off = $("include-rating-row").style.display !== "none" && !$("include-rating").checked;
-  for (const id of ["rater-fields", "comments-field", "item-field"]) {
+  for (const id of ["rater-fields", "comments-field"]) {
     $(id).style.opacity = off ? ".38" : "";
     $(id).style.pointerEvents = off ? "none" : "";
   }
@@ -1359,7 +1378,8 @@ $("entry-form").addEventListener("submit", async (event) => {
       person: formPerson,
       category: formCategory,
       place: $("place").value,
-      item: $("item").value,
+      monkeyItem: $("monkey-item").value,
+      treeItem: $("tree-item").value,
       date: $("date").value,
       comments: $("comments").value,
       lat: formLat, lng: formLng,
