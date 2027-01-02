@@ -188,6 +188,7 @@
   .lightbox-dots span.on { background: #fff; }
   .waiting { color: var(--faint); font-size: 14px; padding-top: 6px; }
   .person .p-comments { font-size: 14px; color: var(--muted); margin-top: 10px; }
+  .person .p-item { font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 8px; }
   .photo-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .photo-thumbs .pt { position: relative; width: 72px; height: 72px; }
   .photo-thumbs .pt img { width: 72px; height: 72px; object-fit: cover; border-radius: 3px;
@@ -398,6 +399,11 @@
   .sort-group { display: flex; gap: 18px; align-items: center; margin-left: auto; }
   .category-row { display: flex; gap: 4px; padding: 3px; margin-bottom: 14px;
     border: 1px solid var(--line); border-radius: 999px; width: fit-content; }
+  .category-row .cat-btn { background: none; border: none; padding: 5px 12px;
+    border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--faint);
+    cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+  .category-row .cat-btn.on { background: var(--ink); color: var(--bg); }
+  .category-row .cat-btn:active { opacity: .55; }
   .rec-subh { font-size: 13px; font-weight: 650; color: var(--muted); margin: 16px 0 2px; }
   .sort-btn { background: none; border: none; padding: 4px 0; font-size: 13px; font-weight: 600;
     color: var(--faint); cursor: pointer; border-bottom: 2px solid transparent; }
@@ -534,8 +540,8 @@
       <input type="text" id="place" required maxlength="120" placeholder="Where from?" aria-label="Where from">
     </div>
     <div class="item-date">
-      <div class="field">
-        <input type="text" id="item" maxlength="120" placeholder="Breakfast burrito" aria-label="What you got">
+      <div class="field" id="item-field">
+        <input type="text" id="item" maxlength="120" placeholder="Breakfast burrito (optional)" aria-label="What you got (optional)">
       </div>
       <div class="field">
         <input type="date" id="date" required aria-label="Date">
@@ -988,6 +994,7 @@ function personHtml(entry, person, name) {
         <div class="p-score">${fmt(scores.overall)}</div>
       </div>
     </div>
+    ${scores.item ? `<p class="p-item">${esc(scores.item)}</p>` : ""}
     <div class="breakdown">${rows}</div>
     ${scores.comments ? `<p class="p-comments">${esc(scores.comments)}</p>` : ""}
   </div>`;
@@ -1022,7 +1029,7 @@ function entryHtml(e, rankIndex) {
       <span class="namecol">
         <span class="name">${esc(e.place)}</span>
         <span class="rowsub">
-          <span>${esc([CATEGORIES[catOf(e)].label, e.item, date].filter(Boolean).join(" · "))}</span>
+          <span>${esc([CATEGORIES[catOf(e)].label, date].filter(Boolean).join(" · "))}</span>
           ${subFaces}
           ${e.complete ? "" : e.waitingOn ? `<span>Waiting on ${waitingName}</span>` : `<span>Not rated yet</span>`}
         </span>
@@ -1132,7 +1139,7 @@ function setFormCategory(category) {
       $(`rating-${person}-${key}`).setAttribute("aria-label", label);
     }
   }
-  $("item").placeholder = CATEGORIES[formCategory].item;
+  $("item").placeholder = `${CATEGORIES[formCategory].item} (optional)`;
 }
 document.querySelectorAll("[data-form-category]").forEach((b) =>
   b.addEventListener("click", () => setFormCategory(b.dataset.formCategory)));
@@ -1148,7 +1155,7 @@ function openForm(entry = null, person = null) {
   $("form-error").style.display = "none";
   setFormCategory(entry ? catOf(entry) : (catFilter === "sandwich" ? "sandwich" : "burrito"));
   $("place").value = entry?.place || "";
-  $("item").value = entry?.item || "";
+  $("item").value = half?.item ?? (entry && !half ? entry.item || "" : "");
   $("date").value = entry?.date || new Date().toLocaleDateString("en-CA");
   dateEdited = Boolean(entry);
   $("comments").value = half?.comments || "";
@@ -1215,7 +1222,7 @@ $("cancel-btn").addEventListener("click", () => $("entry-dialog").close());
 
 function syncIncludeRating() {
   const off = $("include-rating-row").style.display !== "none" && !$("include-rating").checked;
-  for (const id of ["rater-fields", "comments-field"]) {
+  for (const id of ["rater-fields", "comments-field", "item-field"]) {
     $(id).style.opacity = off ? ".38" : "";
     $(id).style.pointerEvents = off ? "none" : "";
   }
